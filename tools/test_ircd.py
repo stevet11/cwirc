@@ -7,7 +7,7 @@ flood limits. Listens on 127.0.0.1 only.
 
   test_ircd.py [--port 6667]
 
-Then point HexChat (and the bot) at localhost/6667 and /join #morse.
+Then in HexChat : /server -insecure 127.0.0.1 6667  and /join #morse.
 """
 import argparse
 import asyncio
@@ -70,7 +70,7 @@ async def handle(reader, writer):
         first = await reader.read(1)
         if first == b'\x16':
             print('%s:%d tried TLS/SSL : this test server is plain text. In '
-                  'HexChat, untick "Use SSL" for this network.' % peer[:2],
+                  'HexChat, use /server -insecure 127.0.0.1 <port>' % peer[:2],
                   flush=True)
             return
         print('%s:%d connected' % peer[:2], flush=True)

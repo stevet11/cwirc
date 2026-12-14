@@ -7,3 +7,4 @@ sounder_down.h
 sounder_up.h
 mksndinclude
 __pycache__/
+tools/cwirc_bot.ini

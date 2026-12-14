@@ -43,6 +43,24 @@ MORSE = {
 PROSIGNS = {'AR': '.-.-.', 'SK': '...-.-', 'BT': '-...-', 'KN': '-.--.',
             'AS': '.-...', 'SN': '...-.', 'BK': '-...-.-', 'CL': '-.-..-..'}
 DECODE = {v: k for k, v in MORSE.items()}
+
+# W1AW code practice text files mark prosigns with these characters (checked
+# against the matching W1AW audio). A lone '<' ends the 18 WPM files.
+W1AW_PROSIGNS = {'\x89': ' <BT> ', '\x83': ' <AS> ', '\x82': ' <AR> ',
+                 '=': ' <BT> '}
+
+
+def read_text_file(path):
+    """Read a practice text file, including W1AW's : DOS line endings, a
+    Ctrl-Z at the end, and prosigns as single bytes. Returns sendable text
+    with prosigns as <XX>, paragraphs separated by blank lines."""
+    with open(path, 'rb') as f:
+        raw = f.read().decode('latin-1')
+    raw = raw.replace('\r\n', '\n').replace('\r', '\n').replace('\x1a', '')
+    for k, v in W1AW_PROSIGNS.items():
+        raw = raw.replace(k, v)
+    raw = re.sub(r'<(?![A-Za-z]{2,3}>)', ' <AR> ', raw)   # lone '<'
+    return raw.upper()
 DECODE.update({v: '<%s>' % k for k, v in PROSIGNS.items()})
 
 

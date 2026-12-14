@@ -1,0 +1,122 @@
+# CWirc practice bot settings. Copy to cwirc_bot.ini and edit.
+
+[irc]
+server = localhost
+port = 6667
+tls = no
+# Set to "no" only for test servers with self-signed certificates
+tls_verify = yes
+nick = CWbot
+realname = CWirc practice bot
+channel = #morse
+# channel_key =
+# server_password =
+# nickserv_password =
+
+[bot]
+# Sent with every frame (de= / at=), shown to CWirc users instead of the nick
+callsign = CWBOT
+# grid = FN31
+# Wait until the channel has been quiet this long before replying
+quiet_seconds = 3
+# Never wait more than this for a quiet moment
+max_wait_seconds = 60
+# After sending, ignore traffic on that channel for this long, so a
+# "R TU" reply doesn't set off another round
+cooldown_seconds = 10
+# Answer "!cwbot" in the IRC channel with the list of CW channels
+chat_commands = yes
+
+# Defaults for all channels can go in [bot] too, e.g. preamble/postamble.
+# {wpm}, {farnsworth}, {channel} and {callsign} are replaced in messages.
+preamble = VVV VVV DE {callsign} {wpm} WPM <BT>
+postamble = <AR> {callsign} <SK>
+
+# One section per CW channel. Modes :
+#   text   : send "message"
+#   file   : text from "file" : a file, a folder, or a pattern such as
+#            ~/Documents/ARRL-CW/*_05.txt. "pick" chooses newest or random
+#            when several match. block_words = how many words to send from a
+#            random paragraph, or 0 for the whole file.
+#            W1AW code practice files work as-is : their prosign bytes are
+#            sent as <BT>, <AS>, <AR>.
+#   groups : random code groups (groups, group_length, koch or charset)
+#
+# This plan copies W1AW's timing, measured from their audio : 15 WPM
+# characters with Farnsworth spacing for 5 to 13 WPM, plain 15 and 18 WPM.
+# Whole W1AW files are long (5 WPM : ~18 min, 18 WPM : ~35 min); lower
+# block_words for shorter sessions.
+
+[channel 1005]
+wpm = 15
+farnsworth = 5
+mode = file
+file = ~/Documents/ARRL-CW/*_05.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1007]
+wpm = 15
+# W1AW's "7.5 WPM" actually runs at about 7 WPM overall
+farnsworth = 7
+mode = file
+file = ~/Documents/ARRL-CW/*_07_5.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1010]
+wpm = 15
+farnsworth = 10
+mode = file
+file = ~/Documents/ARRL-CW/*_10.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1013]
+wpm = 15
+farnsworth = 13
+mode = file
+file = ~/Documents/ARRL-CW/*_13.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1015]
+wpm = 15
+mode = file
+file = ~/Documents/ARRL-CW/*_15.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1018]
+wpm = 18
+mode = file
+file = ~/Documents/ARRL-CW/*_18.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+# Something other than W1AW files : random Koch code groups
+[channel 1020]
+wpm = 20
+farnsworth = 12
+mode = groups
+groups = 20
+koch = 10
+
+# Short practice blocks from your own texts
+[channel 1025]
+wpm = 25
+mode = file
+file = ~/.config/cwirc/texts
+block_words = 60

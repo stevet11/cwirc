@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -81,12 +82,13 @@ char *exec_extension_program(char *fname,int ext_shmid)
     return(errmsg);
   }
 
-  /* If an extension process is already running, abort */
+  /* If an extension process is already running, clicking again stops it */
   if(ext_sharedmem->pid!=-1)
   {
+    kill(ext_sharedmem->pid,SIGHUP);
+    ext_sharedmem->in_key=0;		/* Don't leave the key stuck down */
     cwirc_shm_detach(ext_sharedmem);
-    strcpy(errmsg,"An extension program is already running.");
-    return(errmsg);
+    return(NULL);
   }
 
   /* Spawn the extension program */
@@ -108,7 +110,7 @@ char *exec_extension_program(char *fname,int ext_shmid)
     /* Execute the extension program */  
     sprintf(errmsg,"0x%0x",ext_shmid);	/* Reuse errmsg to store the shm id */
     sprintf(fullpathname,"%s/%s",EXTENSIONS_DIR,fname);
-    execl(fullpathname,fname,"--cwirc",errmsg,NULL);
+    execl(fullpathname,fname,"--cwirc",errmsg,(char *)NULL);
     fprintf(stderr,"Error : cannot execute \"%s\".\n",fullpathname);
     fflush(stderr);
     sleep(1);	/* Give the parent a change to catch us dying prematurely */

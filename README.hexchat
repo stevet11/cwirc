@@ -1,0 +1,81 @@
+CWirc 2.0.0 for HexChat and modern Linux
+========================================
+
+This is the CWirc 2.0.0 morse code plugin by Pierre-Philippe Coupard (F8EJF),
+updated to build and run on current Linux distributions. The original README
+still describes how to use it; this file only covers what changed.
+
+What changed
+------------
+- X-Chat is gone : the plugin now uses the HexChat plugin API.
+- OSS (/dev/dsp) is gone : sound goes through ALSA, so it works with
+  PipeWire and PulseAudio. The "sound device" setting is now an ALSA PCM name
+  ("default", "pipewire", "pulse", "hw:0" ...). Old configs that say /dev/dsp
+  are switched to "default" automatically.
+- /dev/rtc (which needs root today) is gone : when CWirc only drives an
+  external sounder, a monotonic clock timer paces it instead.
+- 64-bit fixes (pointer/int casts in GTK callbacks), a buffer overflow fix in
+  config file error messages, the Debian build fixes.
+- Clicking an extension's button while it runs now stops it.
+- New extension : cw_practice, which sends practice text or code groups.
+
+Building
+--------
+Install the build dependencies (Debian/Ubuntu) :
+
+    sudo apt install build-essential pkg-config libgtk2.0-dev libasound2-dev \
+                     hexchat
+
+Then build and install for your user (no root needed) :
+
+    make
+    make install
+
+That puts :
+    cwirc.so        in ~/.config/hexchat/addons   (HexChat autoloads it)
+    cwirc_frontend  in ~/.local/bin
+    cw_practice     in ~/.local/lib/cwirc/extensions
+
+For a system-wide install instead :
+
+    sudo make install PREFIX=/usr/local \
+         PLUGIN_INSTALL_DIRECTORY=/usr/lib/x86_64-linux-gnu/hexchat/plugins
+
+Note : the Flatpak or Snap builds of HexChat can't run the frontend (it's a
+separate program the plugin starts), so use the distribution's hexchat
+package.
+
+Using it
+--------
+Start HexChat, join a channel, and type /CW (or click the CWirc userlist
+button). The CWirc control panel opens. Key with the mouse buttons in the
+keying area : left = dit paddle / straight key, right = dah paddle.
+
+Everybody exchanging morse must have CWirc and be on the same IRC channel AND
+the same CW channel (the "channel" setting in the CWirc panel). Ordinary IRC
+users on the channel only see the encoded frames.
+
+Practice sender (cw_practice)
+-----------------------------
+In the main tab, under "Available extensions", click "cw_practice" to start
+sending, and click it again to stop.
+
+- In sidetone mode (click the S-meter) only you hear it : solo practice.
+- In normal mode it is transmitted on your CW channel, so everyone tuned
+  there can copy along, like a code practice broadcast.
+
+The first run creates ~/.config/cwirc/practice.conf (commented) and a sample
+text in ~/.config/cwirc/texts/. Settings include speed, Farnsworth spacing,
+and the mode :
+
+    groups : random 5 character code groups, optionally limited to the
+             first N characters of the Koch order (koch=N)
+    text   : a block of N words from a text file, starting at a random
+             paragraph. Point file= at a directory full of texts to get a
+             random one each time.
+    words  : random words picked from a text file
+
+After each run, what was sent is saved in ~/.config/cwirc/practice-last.txt
+so you can check your copy. To preview without CWirc :
+
+    ~/.local/lib/cwirc/extensions/cw_practice --print

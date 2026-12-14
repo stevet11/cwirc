@@ -1,0 +1,8 @@
+*.o
+*.so
+cwirc_frontend
+practice/cw_practice
+common.h
+sounder_down.h
+sounder_up.h
+mksndinclude

@@ -15,14 +15,9 @@
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#ifdef NETBSD
-#include <soundcard.h>
-#else
-#include <sys/soundcard.h>
-#endif
-#ifdef LINUX
-#include <linux/rtc.h>
-#endif
+#include <time.h>
+#include <errno.h>
+#include <alsa/asoundlib.h>
 
 #include "types.h"
 #include "io.h"
@@ -46,19 +41,21 @@
 #define DSP_STEREO			1
 #define DSP_16BITS			1
 #define DSP_FRAG_SIZE  			8	/* bytes, in power of 2 */
-#define DSP_FRAG_BUFFER			25	/* Prebuffered fradments */
+#define DSP_LATENCY_US			30000	/* ALSA buffer latency, in us */
 #define BYTES_PER_FRAG			(1<<DSP_FRAG_SIZE)
 #define SAMPLES_PER_TICK		(BYTES_PER_FRAG /		\
 					((DSP_STEREO+1)*(DSP_16BITS+1)))
-#define RTC_RATE			1024	/* IRQs per second */
+#define RTC_RATE			1024	/* Timer ticks per second when there
+					   is no sound card to pace us */
 #define SENDER_SIGNAL_FADEOUT_DELAY	1000	/* ms */
 
 
 
 /* Global variables */
-static int fddsp=-1;
+static snd_pcm_t *pcm=NULL;
 static int fdser=-1;
-static int fdrtc=-1;
+static T_BOOL timer_running=0;
+static struct timespec timer_next;
 static char errmsg[FILENAME_MAX+32];
 static struct cwirc_extension_api *ext_sharedmem;
 
@@ -78,6 +75,7 @@ static T_BOOL read_straight_key_mouse(void);
 static T_BOOL read_iambic_key_mouse(double ticklen);
 static int set_sounder_line(T_BOOL state);
 static int enable_rtc_interrupts(void);
+static int wait_next_tick(void);
 static void send_errmsg(char const *fmt,...);
 static void cleanup(void);
 
@@ -115,7 +113,6 @@ static int io_process(int shmid,int ext_shmid)
   double samples_per_tick_fraction=0;
   double samples_per_tick_drift=0;
   int samples_per_tick=0;
-  int bytes_per_frag;
   double sender_signal_strength;
   double total_signal_strength;
   double sndbuf[SAMPLES_PER_TICK];
@@ -126,7 +123,6 @@ static int io_process(int shmid,int ext_shmid)
   T_BOOL local_signal_present_prev=0;
   T_S16 frag[SAMPLES_PER_TICK*(DSP_STEREO+1)];
   int beep_freq;
-  unsigned long rtc_data;
   T_BOOL remote_keys;
   T_BOOL serialkey=0;
   T_BOOL mousekey=0;
@@ -147,7 +143,6 @@ static int io_process(int shmid,int ext_shmid)
   int ext_lock_semno=0;
   T_BOOL process_in_error=0;
   
-  bytes_per_frag=BYTES_PER_FRAG;
 
   /* Attach to the shared memory block */
   if((sharedmem=(struct cwirc_shm_block *)cwirc_shm_attach(shmid))
@@ -631,18 +626,17 @@ static int io_process(int shmid,int ext_shmid)
           /* Release the semaphore to prevent being reconfigured while we work*/
           cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_WORKING);
 
-          /* Write the sound fragment through the sound device */
-          i=0;
-          j=bytes_per_frag;
-          do
+          /* Write the sound fragment through the sound device. ALSA blocks
+             until there's room in the buffer, which paces this loop. */
+          i=snd_pcm_writei(pcm,frag,samples_per_tick);
+          if(i<0)	/* Underrun or suspend : try to recover once */
           {
-            i=write(fddsp,frag+i,j);
-            j-=i;
+            if(snd_pcm_recover(pcm,i,1)==0)
+              i=snd_pcm_writei(pcm,frag,samples_per_tick);
           }
-          while(i>0 && j>0);
 
           /* Did we encounter a write error ? */
-          if(i<=0)
+          if(i<0)
           {
             send_errmsg("Error writing to the sound device.\n");
             process_in_error=1;
@@ -660,8 +654,8 @@ static int io_process(int shmid,int ext_shmid)
           /* Release the semaphore to prevent being reconfigured while we work*/
           cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_WORKING);
 
-          /* Wait for the next periodic interrupt */
-          if(read(fdrtc,&rtc_data,sizeof(rtc_data))==-1)
+          /* Wait for the next timer tick */
+          if(wait_next_tick()==-1)
           {
             process_in_error=1;
             cleanup();
@@ -829,65 +823,27 @@ static T_BOOL read_iambic_key_mouse(double ticklen)
     error message */
 char *open_snd_dev(char *snddev)
 {
-  int i;
-  int little_endian=0;
+  int err;
 
-  /* Do the endianness test here, so we don't have to force the user to change
-     compilation options */
-  i=1;
-  if(((char *)&i)[0])
-    little_endian=1;
-
-  /* Open the sound device */
-  if((fddsp=open(snddev,O_WRONLY | O_NONBLOCK))==-1)
+  /* Open the ALSA PCM device (e.g. "default", "pipewire", "pulse", "hw:0") */
+  if((err=snd_pcm_open(&pcm,snddev,SND_PCM_STREAM_PLAYBACK,0))<0)
   {
-    sprintf(errmsg,"cannot open sound device %s",snddev);
+    pcm=NULL;
+    snprintf(errmsg,sizeof(errmsg),"cannot open sound device %s : %s",snddev,
+	snd_strerror(err));
     return(errmsg);
   }
 
-  /* Remove the non-blocking flag */
-  if(fcntl(fddsp,F_SETFL,0)==-1)
+  /* Configure it : signed 16 bits native endian, stereo, 44.1kHz, with a
+     short buffer so that local keying doesn't lag the sidetone too much */
+  if((err=snd_pcm_set_params(pcm,SND_PCM_FORMAT_S16,
+	SND_PCM_ACCESS_RW_INTERLEAVED,DSP_STEREO+1,DSP_SAMPLE_FREQ,1,
+	DSP_LATENCY_US))<0)
   {
-    sprintf(errmsg,"cannot make sound device %s blocking",snddev);
-    return(errmsg);
-  }
-
-  /* Configure the sound device */
-  i=DSP_FRAG_SIZE+(DSP_FRAG_BUFFER<<16);
-  if(ioctl(fddsp,SNDCTL_DSP_SETFRAGMENT,&i)<0)
-  {
-    close(fddsp);
-    fddsp=-1;
-    sprintf(errmsg,"cannot configure buffer in sound device %s",snddev);
-    return(errmsg);
-  }
-
-  i=DSP_STEREO;
-  if(ioctl(fddsp,SNDCTL_DSP_STEREO,&i)<0)
-  {
-    close(fddsp);
-    fddsp=-1;
-    sprintf(errmsg,"cannot configure sound device %s in %s.",snddev,
-	i?"stereo":"mono");
-    return(errmsg);
-  }
-
-  i=DSP_16BITS?(little_endian?AFMT_S16_LE:AFMT_S16_BE):AFMT_S8;
-  if(ioctl(fddsp,SNDCTL_DSP_SETFMT,&i)<0)
-  {
-    close(fddsp);
-    fddsp=-1;
-    sprintf(errmsg,"cannot configure sound device %s in signed %d bits.",snddev,
-	i==AFMT_S8?8:16);
-    return(errmsg);
-  }
-
-  i=DSP_SAMPLE_FREQ;
-  if(ioctl(fddsp,SNDCTL_DSP_SPEED,&i)<0)
-  {
-    close(fddsp);
-    fddsp=-1;
-    sprintf(errmsg,"cannot configure sound device %s at %dHz.",snddev,i);
+    snd_pcm_close(pcm);
+    pcm=NULL;
+    snprintf(errmsg,sizeof(errmsg),"cannot configure sound device %s : %s",
+	snddev,snd_strerror(err));
     return(errmsg);
   }
 
@@ -934,44 +890,57 @@ char *open_serial_dev(char *serialdev)
 
 
 
-/* Open and set /dev/rtc */
+/* Start the software timer that replaces the old /dev/rtc periodic
+   interrupts (which require root on modern systems) */
 char *open_rtc_dev(void)
 {
-#ifdef LINUX
-  /* Open the rtc device */
-  if((fdrtc=open("/dev/rtc",O_RDONLY))==-1)
+  if(clock_gettime(CLOCK_MONOTONIC,&timer_next)==-1)
   {
-    sprintf(errmsg,"cannot open /dev/rtc.");
+    sprintf(errmsg,"cannot read the monotonic clock.");
     return(errmsg);
   }
-
-  /* Configure the rtc for periodic interrupts */
-  if(ioctl(fdrtc,RTC_IRQP_SET,RTC_RATE)==-1)
-  {
-    close(fdrtc);
-    fdrtc=-1;
-    sprintf(errmsg,"cannot set /dev/rtc to generate %d interupts per second.",
-	RTC_RATE);
-    return(errmsg);
-  }
+  timer_running=1;
 
   return(NULL);
-#else
-  sprintf(errmsg,"operation without a sound device isn't implemented.");
-  return(errmsg);
-#endif
 }
 
 
 
-/* Enable periodic interrupts from /dev/rtc */
+/* Kept for symmetry with the old rtc code : nothing to do */
 static int enable_rtc_interrupts(void)
 {
-#ifdef LINUX
-  return(ioctl(fdrtc,RTC_PIE_ON,0)==-1?-1:0);
-#else
-  return(-1);
-#endif
+  return(0);
+}
+
+
+
+/* Sleep until the next timer tick, RTC_RATE times per second */
+static int wait_next_tick(void)
+{
+  struct timespec now;
+  int err;
+
+  if(!timer_running)
+    return(-1);
+
+  timer_next.tv_nsec+=1000000000L/RTC_RATE;
+  while(timer_next.tv_nsec>=1000000000L)
+  {
+    timer_next.tv_nsec-=1000000000L;
+    timer_next.tv_sec++;
+  }
+
+  /* If we've fallen more than 100ms behind (machine suspended, heavy load),
+     resynchronize instead of trying to catch up in a burst */
+  clock_gettime(CLOCK_MONOTONIC,&now);
+  if((now.tv_sec-timer_next.tv_sec)*1000000000LL+
+	(now.tv_nsec-timer_next.tv_nsec)>100000000LL)
+    timer_next=now;
+
+  while((err=clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&timer_next,NULL))
+	==EINTR);
+
+  return(err?-1:0);
 }
 
 
@@ -980,10 +949,11 @@ static int enable_rtc_interrupts(void)
 void close_snd_dev(void)
 {
   /* Make sure the sound device is closed */
-  if(fddsp!=-1)
+  if(pcm!=NULL)
   {
-    close(fddsp);
-    fddsp=-1;
+    snd_pcm_drop(pcm);
+    snd_pcm_close(pcm);
+    pcm=NULL;
   }
 }
 
@@ -1002,20 +972,10 @@ void close_serial_dev(void)
 
 
 
-/* Reset and close /dev/rtc */
+/* Stop the software timer */
 void close_rtc_dev(void)
 {
-#ifdef LINUX
-  /* Make sure the rtc device file is closed */
-  if(fdrtc!=-1)
-  {
-    /* Disable the periodic interrupt */
-    ioctl(fdrtc,RTC_PIE_OFF,0);
-
-    close(fdrtc);
-    fdrtc=-1;
-  }
-#endif
+  timer_running=0;
 }
 
 

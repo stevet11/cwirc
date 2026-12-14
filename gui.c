@@ -299,7 +299,7 @@ int cwirc_ui(int ext_shmid)
     buf[3]='1'+i;
     menuitem=gtk_menu_item_new_with_label(buf);
     g_signal_connect(G_OBJECT(menuitem),"activate",
-		G_CALLBACK(current_preset_channel_changed),(gpointer)i);
+		G_CALLBACK(current_preset_channel_changed),GINT_TO_POINTER(i));
     gtk_menu_shell_append(GTK_MENU_SHELL(menu),menuitem);
   }
   gtk_option_menu_set_menu(GTK_OPTION_MENU(optionmenu),menu);
@@ -470,7 +470,7 @@ int cwirc_ui(int ext_shmid)
   {
     menuitem=gtk_menu_item_new_with_label(cwirc_cw_table[i].lang_menu_entry);
     g_signal_connect(G_OBJECT(menuitem),"activate",
-		G_CALLBACK(cw_decoder_language_changed),(gpointer)i);
+		G_CALLBACK(cw_decoder_language_changed),GINT_TO_POINTER(i));
     gtk_menu_shell_append(GTK_MENU_SHELL(menu),menuitem);
   }
   gtk_option_menu_set_menu(GTK_OPTION_MENU(optionmenu),menu);
@@ -650,7 +650,7 @@ int cwirc_ui(int ext_shmid)
     {
       button=gtk_button_new_with_label(cwirc_extensions[i]);
       gtk_signal_connect(GTK_OBJECT(button),"clicked",
-		G_CALLBACK(extension_program_button_clicked),(gpointer)i);
+		G_CALLBACK(extension_program_button_clicked),GINT_TO_POINTER(i));
       gtk_box_pack_start(GTK_BOX(hbox),button,FALSE,TRUE,10);
     }
   }
@@ -1230,13 +1230,13 @@ static void current_preset_channel_changed(GtkWidget *wd,gpointer data)
   int i;
   
   /* Did the user select another preset channel ? */
-  if((int)data!=sharedmem->currcwchannel)
+  if(GPOINTER_TO_INT(data)!=sharedmem->currcwchannel)
   {
     /* Acquire the semaphore */
     if(!cwirc_sem_P(sharedmem->semid,SEM_ST))
     {
       /* If the actual channel changed, clear the reception buffer */
-      if(sharedmem->cwchannel[(int)data]!=sharedmem->cwchannel[
+      if(sharedmem->cwchannel[GPOINTER_TO_INT(data)]!=sharedmem->cwchannel[
 		sharedmem->currcwchannel])
       {
         for(i=0;i<MAX_SENDERS;i++)
@@ -1244,7 +1244,7 @@ static void current_preset_channel_changed(GtkWidget *wd,gpointer data)
       }
 
       /* Change the current preset channel and update the spinner's value */
-      sharedmem->currcwchannel=(int)data;
+      sharedmem->currcwchannel=GPOINTER_TO_INT(data);
       gtk_adjustment_set_value(GTK_ADJUSTMENT(channel_spinner_adj),
 		sharedmem->cwchannel[sharedmem->currcwchannel]);
 
@@ -1350,8 +1350,8 @@ static void wpm_changed(GtkWidget *wd,GtkSpinButton *spinner)
 /* GTK callback for when another CW decoder language is selected. */
 static void cw_decoder_language_changed(GtkWidget *wd,gpointer data)
 {
-  if((int)data!=sharedmem->cwcodeset)
-    sharedmem->cwcodeset=(int)data;
+  if(GPOINTER_TO_INT(data)!=sharedmem->cwcodeset)
+    sharedmem->cwcodeset=GPOINTER_TO_INT(data);
 }
 
 
@@ -1369,7 +1369,7 @@ static void extension_program_button_clicked(GtkWidget *wd,gpointer data)
 {
   char *errmsg;
   
-  if((errmsg=exec_extension_program(cwirc_extensions[(int)data],
+  if((errmsg=exec_extension_program(cwirc_extensions[GPOINTER_TO_INT(data)],
 	extension_shmid))!=NULL)
     error_popup(errmsg);
 }

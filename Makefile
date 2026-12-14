@@ -1,46 +1,20 @@
-##### PLEASE SET THE FOLLOWING VARIABLES FIRST ################################
-# - Set TARGET_OS to LINUX, FREEBSD or NETBSD.
+##### CWirc for HexChat - build settings ######################################
+# Defaults install everything for the current user, no root needed :
+#   - the plugin goes into HexChat's per-user addons directory, so HexChat
+#     loads it automatically at startup
+#   - the frontend and extensions go under ~/.local
 #
-# - PLUGIN_INSTALL_DIRECTORY is where the CWirc plugin stub (cwirc.so) is
-#   installed. It should be the X-Chat plugins directory, so the CWirc
-#   plugin is loaded automatically when X-Chat starts.
-#
-# - FRONTEND_INSTALL_DIRECTORY is where the CWirc frontend executable is
-#   installed. It should be a bin directory in the PATH, so the plugin
-#   portion can execute it.
-#
-# - CWIRC_EXTENSIONS_DIRECTORY is where CWirc will look for extension programs.
-#
-# - Define any additional linker flags your system might need in EXTRA_LDFLAGS
-#   (for example, "-lossaudio" with NetBSD 1.6.1)
+# For a system-wide install, use for example :
+#   sudo make install PREFIX=/usr/local \
+#        PLUGIN_INSTALL_DIRECTORY=/usr/lib/x86_64-linux-gnu/hexchat/plugins
 ################################################################################
 
-#TARGET_OS=
-#PLUGIN_INSTALL_DIRECTORY=
-#FRONTEND_INSTALL_DIRECTORY=
-#CWIRC_EXTENSIONS_DIRECTORY=
-#EXTRA_LDFLAGS=
-
-# Use these with Debian GNU/Linux for example
-#TARGET_OS=LINUX
-#PLUGIN_INSTALL_DIRECTORY=/usr/lib/xchat/plugins
-#FRONTEND_INSTALL_DIRECTORY=/usr/bin
-#CWIRC_EXTENSIONS_DIRECTORY=/usr/lib/cwirc/extensions
-#EXTRA_LDFLAGS=
-
-# Use these with FreeBSD 5.1 for example
-#TARGET_OS=FREEBSD
-#PLUGIN_INSTALL_DIRECTORY=/usr/X11R6/lib/xchat/plugins
-#FRONTEND_INSTALL_DIRECTORY=/usr/X11R6/bin
-#CWIRC_EXTENSIONS_DIRECTORY=/usr/X11R6/lib/cwirc/extensions
-#EXTRA_LDFLAGS=
-
-# Use these with NetBSD 1.6.1 for example
-#TARGET_OS=NETBSD
-#PLUGIN_INSTALL_DIRECTORY=/usr/pkg/lib/xchat/plugins
-#FRONTEND_INSTALL_DIRECTORY=/usr/pkg/bin
-#CWIRC_EXTENSIONS_DIRECTORY=/usr/pkg/lib/cwirc/extensions
-#EXTRA_LDFLAGS=-lossaudio
+TARGET_OS?=LINUX
+PREFIX?=$(HOME)/.local
+PLUGIN_INSTALL_DIRECTORY?=$(HOME)/.config/hexchat/addons
+FRONTEND_INSTALL_DIRECTORY?=$(PREFIX)/bin
+CWIRC_EXTENSIONS_DIRECTORY?=$(PREFIX)/lib/cwirc/extensions
+EXTRA_LDFLAGS?=
 
 ################################################################################
 
@@ -48,6 +22,7 @@ VERSION=2.0.0
 
 PLUGIN=cwirc.so
 FRONTEND=cwirc_frontend
+PRACTICE=practice/cw_practice
 
 RM=/bin/rm
 CP=/bin/cp
@@ -57,30 +32,35 @@ PWD=pwd
 CC=gcc
 STRIP=strip
 
-XCHAT_PLUGIN_INCLUDE_PATH=xchat
+XCHAT_PLUGIN_INCLUDE_PATH=hexchat
 
 XCHAT_INC=-I$(XCHAT_PLUGIN_INCLUDE_PATH)
-CFLAGS=-Wall -Wstrict-prototypes -O2 -D$(TARGET_OS)
+CFLAGS:=$(CFLAGS) -Wall -Wstrict-prototypes -O2 -D$(TARGET_OS)
 GTK_CFLAGS=`pkg-config --cflags gtk+-2.0`
-LDFLAGS=-lm ${EXTRA_LDFLAGS}
+LDFLAGS:=$(LDFLAGS) -lm ${EXTRA_LDFLAGS}
+ALSA_LDFLAGS=`pkg-config --libs alsa`
 GTK_LDFLAGS=`pkg-config --libs gtk+-2.0`
 
-all:			missing_settings				\
+all:	\
 			$(PLUGIN) 					\
-			$(FRONTEND)
+			$(FRONTEND)					\
+			$(PRACTICE)
 
-install:		missing_settings				\
+install:	\
 			$(PLUGIN)					\
-			$(FRONTEND)
+			$(FRONTEND)					\
+			$(PRACTICE)
 			$(MKDIR) -p $(PLUGIN_INSTALL_DIRECTORY)
 			$(MKDIR) -p $(CWIRC_EXTENSIONS_DIRECTORY)
 			$(CP) $(PLUGIN) $(PLUGIN_INSTALL_DIRECTORY)
 			$(MKDIR) -p $(FRONTEND_INSTALL_DIRECTORY)
 			$(CP) $(FRONTEND) $(FRONTEND_INSTALL_DIRECTORY)
+			$(CP) $(PRACTICE) $(CWIRC_EXTENSIONS_DIRECTORY)/
 
-uninstall:		missing_settings
+uninstall:
 			$(RM) -f $(PLUGIN_INSTALL_DIRECTORY)/$(PLUGIN)
 			$(RM) -f $(FRONTEND_INSTALL_DIRECTORY)/$(FRONTEND)
+			$(RM) -f $(CWIRC_EXTENSIONS_DIRECTORY)/cw_practice
 
 PLUGIN_OBJS=		plugin.shared.o					\
 			ipc.shared.o					\
@@ -102,21 +82,21 @@ FRONTEND_OBJS=		frontend.o					\
 			extension.o
 
 $(PLUGIN):		$(PLUGIN_OBJS)
-			$(CC) -shared $(LDFLAGS) -o $@ $(PLUGIN_OBJS)
+			$(CC) -shared -o $@ $(PLUGIN_OBJS) $(LDFLAGS)
 			$(STRIP) $@
 
 $(FRONTEND):		$(FRONTEND_OBJS)
-			$(CC) $(LDFLAGS) $(GTK_LDFLAGS) -o $@ $(FRONTEND_OBJS)
+			$(CC) -o $@ $(FRONTEND_OBJS) $(GTK_LDFLAGS) $(ALSA_LDFLAGS) $(LDFLAGS)
 			$(STRIP) $@
 
 plugin.shared.o:	plugin.c					\
-			$(XCHAT_PLUGIN_INCLUDE_PATH)/xchat-plugin.h	\
+			$(XCHAT_PLUGIN_INCLUDE_PATH)/hexchat-plugin.h	\
 			types.h						\
 			common.h					\
 			cwirc.h						\
 			cwframe.h					\
 			ipc.h
-			$(CC) $(CFLAGS) $(XCHAT_INC) -fPIC -c -o $@ plugin.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) $(XCHAT_INC) -fPIC -c -o $@ plugin.c
 
 frontend.o:		frontend.c					\
 			types.h						\
@@ -127,7 +107,7 @@ frontend.o:		frontend.c					\
 			gui.h						\
 			extension.h					\
 			ipc.h
-			$(CC) $(CFLAGS) $(XCHAT_INC) -c -o $@ frontend.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) $(XCHAT_INC) -c -o $@ frontend.c
 
 io.o:			io.c						\
 			types.h						\
@@ -139,7 +119,7 @@ io.o:			io.c						\
 			propagation.h					\
 			extension.h					\
 			ipc.h
-			$(CC) $(CFLAGS) -c -o $@ io.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ io.c
 
 gui.o:			gui.c						\
 			types.h						\
@@ -157,35 +137,35 @@ gui.o:			gui.c						\
 			sidetone.xpm					\
 			straightkey.xpm					\
 			iambickey.xpm
-			$(CC) $(CFLAGS) $(GTK_CFLAGS) -c -o $@ gui.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) $(GTK_CFLAGS) -c -o $@ gui.c
 
 keyer.o:		keyer.c						\
 			types.h						\
 			keyer.h
-			$(CC) $(CFLAGS) -c -o $@ keyer.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ keyer.c
 
 grid.o:			grid.c						\
 			grid.h
-			$(CC) $(CFLAGS) -c -o $@ grid.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ grid.c
 
 grid.shared.o:		grid.c						\
 			grid.h
-			$(CC) $(CFLAGS) -fPIC -c -o $@ grid.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ grid.c
 
 propagation.o:		propagation.c					\
 			propagation.h
-			$(CC) $(CFLAGS) -c -o $@ propagation.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ propagation.c
 
 propagation.shared.o:	propagation.c					\
 			propagation.h
-			$(CC) $(CFLAGS) -fPIC -c -o $@ propagation.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ propagation.c
 
 cwsound.o:		cwsound.c					\
 			types.h						\
 			cwsound.h					\
 			sounder_down.h					\
 			sounder_up.h
-			$(CC) $(CFLAGS) -c -o $@ cwsound.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ cwsound.c
 
 cwframe.o:		cwframe.c					\
 			types.h						\
@@ -195,7 +175,7 @@ cwframe.o:		cwframe.c					\
 			propagation.h					\
 			io.h						\
 			ipc.h
-			$(CC) $(CFLAGS) -c -o $@ cwframe.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ cwframe.c
 
 cwframe.shared.o:	cwframe.c					\
 			types.h						\
@@ -205,22 +185,22 @@ cwframe.shared.o:	cwframe.c					\
 			propagation.h					\
 			io.h						\
 			ipc.h
-			$(CC) $(CFLAGS) -fPIC -c -o $@ cwframe.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ cwframe.c
 
 cwdecoder.o:		cwdecoder.c					\
 			types.h						\
 			cwdecoder.h					\
 			morsecodes.h					\
 			cwirc.h
-			$(CC) $(CFLAGS) -c -o $@ cwdecoder.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ cwdecoder.c
 
 ipc.o:			ipc.c						\
 			ipc.h
-			$(CC) $(CFLAGS) -c -o $@ ipc.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ ipc.c
 
 ipc.shared.o:		ipc.c						\
 			ipc.h
-			$(CC) $(CFLAGS) -fPIC -c -o $@ ipc.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c -o $@ ipc.c
 
 rcfile.o:		rcfile.c					\
 			types.h						\
@@ -229,7 +209,7 @@ rcfile.o:		rcfile.c					\
 			grid.h						\
 			io.h						\
 			cwdecoder.h
-			$(CC) $(CFLAGS) -c -o $@ rcfile.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ rcfile.c
 
 extension.o:		extension.c					\
 			types.h						\
@@ -237,7 +217,10 @@ extension.o:		extension.c					\
 			extension.h					\
 			ipc.h						\
 			common.h
-			$(CC) $(CFLAGS) -c -o $@ extension.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ extension.c
+
+$(PRACTICE):		practice/cw_practice.c ipc.c ipc.h extension.h types.h
+			$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ practice/cw_practice.c ipc.c $(LDFLAGS)
 
 sounder_down.h:		sounder_down.wav				\
 			mksndinclude
@@ -249,16 +232,18 @@ sounder_up.h:		sounder_up.wav					\
 
 mksndinclude:		mksndinclude.c					\
 			types.h
-			$(CC) $(CFLAGS) -o $@ mksndinclude.c
+			$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ mksndinclude.c
 
-common.h:
+common.h:		Makefile
 			echo "#define FRONTEND \"$(FRONTEND)\"" > $@
+			echo "#define FRONTEND_PATH \"$(FRONTEND_INSTALL_DIRECTORY)/$(FRONTEND)\"" >> $@
 			echo "#define VERSION \"$(VERSION)\"" >> $@
 			echo "#define EXTENSIONS_DIR			\
 			\"$(CWIRC_EXTENSIONS_DIRECTORY)\"" >> $@
 
 clean:
 			$(RM) -f $(FRONTEND)
+			$(RM) -f $(PRACTICE)
 			$(RM) -f *.so
 			$(RM) -f *.o
 			$(RM) -f common.h

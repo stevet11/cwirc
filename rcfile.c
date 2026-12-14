@@ -27,7 +27,7 @@
 #define DEFAULT_CWOUTPUT			"soundcard"
 #define DEFAULT_CWSOUND				"beeps"
 #ifdef LINUX
-#define DEFAULT_SNDDEV				"/dev/dsp"
+#define DEFAULT_SNDDEV				"default"	/* ALSA PCM name */
 #define DEFAULT_SERIALDEV			"/dev/ttyS0"
 #endif
 #ifdef FREEBSD
@@ -79,7 +79,7 @@
 
 
 /* Global variables */
-static char errmsg[LINE_MAX_SIZE];
+static char errmsg[LINE_MAX_SIZE*2];
 static char cwinput[LINE_MAX_SIZE];
 static char cwoutput[LINE_MAX_SIZE];
 static char cwsound[LINE_MAX_SIZE];
@@ -617,6 +617,12 @@ void load_internal_vars_from_rcfile_values(void)
   sharedmem->do_sounder_output=!strcmp(cwoutput,"sounder") ||
 			!strcmp(cwoutput,"both");
   sharedmem->cwsound=!strcmp(cwsound,"beeps")?0:1;
+#ifdef LINUX
+  /* Old configs refer to the OSS device, which modern systems don't have :
+     map it to the default ALSA (or PipeWire/PulseAudio) PCM */
+  if(!strncmp(snddev,"/dev/dsp",8) || !strncmp(snddev,"/dev/audio",10))
+    strcpy(snddev,DEFAULT_SNDDEV);
+#endif
   strncpy(sharedmem->snddev,snddev,FILENAME_MAX);
   sharedmem->snddev[FILENAME_MAX-1]=0;
   strncpy(sharedmem->serialdev,serialdev,FILENAME_MAX);

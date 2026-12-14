@@ -112,7 +112,9 @@ To try it locally without a public IRC network :
     tools/cwirc_bot.py tools/cwirc_bot.ini
 
 then connect HexChat to localhost/6667, /join #morse, /cw, tune CWirc to
-channel 1015 and send something.
+channel 1015 and send something. The test server is plain text only : in
+HexChat's Network List, edit the network and untick "Use SSL for all the
+servers on this network" (HexChat ticks it by default).
 
 The frame format itself is described in FRAME_FORMAT.md, and
 tools/cwirc_frame.py encodes and decodes frames.

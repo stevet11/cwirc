@@ -63,9 +63,21 @@ def part_all(c, why):
 
 async def handle(reader, writer):
     c = Client(writer)
+    peer = writer.get_extra_info('peername')
     try:
+        # A TLS handshake starts with byte 0x16. This server is plain text
+        # only : say so and hang up instead of waiting for a line forever.
+        first = await reader.read(1)
+        if first == b'\x16':
+            print('%s:%d tried TLS/SSL : this test server is plain text. In '
+                  'HexChat, untick "Use SSL" for this network.' % peer[:2],
+                  flush=True)
+            return
+        print('%s:%d connected' % peer[:2], flush=True)
+        pending = first
         while True:
-            raw = await reader.readline()
+            raw = pending + await reader.readline()
+            pending = b''
             if not raw:
                 break
             cmd, a = parse(raw.decode('utf-8', 'replace').rstrip('\r\n'))
@@ -120,6 +132,7 @@ async def handle(reader, writer):
                 break
             if not c.ok and c.nick and c.user:
                 c.ok = True
+                print('%s registered' % c.nick, flush=True)
                 c.num('001', ':Welcome to the CWirc test server')
                 c.num('002', ':Your host is %s' % SERVER)
                 c.num('003', ':Created %s' % time.ctime())

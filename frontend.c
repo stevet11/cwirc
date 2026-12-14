@@ -237,16 +237,24 @@ int main(int argc,char *argv[])
 /* SIGCHLD signal handler */
 static void sigchld_hdlr(int nothing)
 {
-  int pid;
-  
-  /* Reap the child process that died */
-  pid=wait(NULL);
+  int saved_errno=errno;
 
-  if(pid==io_process_pid)	/* I/O process died */
-    sharedmem->stop_frontend=1; /* Terminate the entire frontend. */
-  else
-    if(pid==ext_sharedmem->pid)	/* Extension process died */
-      ext_sharedmem->pid=-1;
+  /* Reap only our own children, without blocking. Never wait() for any child :
+     modern GTK/gdk-pixbuf (glycin) spawns image loader processes from its
+     own threads and waits for them itself. Reaping those here steals their
+     exit status, and a blocking wait() in this handler can hang whichever
+     thread the signal landed on, freezing the GUI with a blank window. */
+  if(io_process_pid>0 && waitpid(io_process_pid,NULL,WNOHANG)==io_process_pid)
+  {
+    io_process_pid=-1;
+    sharedmem->stop_frontend=1;	/* I/O process died : terminate frontend */
+  }
+
+  if(ext_sharedmem->pid>0 &&
+	waitpid(ext_sharedmem->pid,NULL,WNOHANG)==ext_sharedmem->pid)
+    ext_sharedmem->pid=-1;	/* Extension process died */
+
+  errno=saved_errno;
 }
 
 

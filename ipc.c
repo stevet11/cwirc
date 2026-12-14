@@ -22,8 +22,12 @@ int cwirc_sem_create(int key,int nb_sems)
   int semid;
   int i;
 
-  /* Create the semaphore set */
-  if((semid=semget(key,nb_sems,IPC_CREAT | 0600))==-1)
+  /* Create the semaphore set. The id is handed to the other processes
+     directly, so use a private key : a random key could collide with (and
+     silently reuse) an existing set, e.g. when two processes seeded rand()
+     with the same time() */
+  (void)key;
+  if((semid=semget(IPC_PRIVATE,nb_sems,IPC_CREAT | 0600))==-1)
     return(-1);
 
   /* Wait for the semaphore to reach 1 */
@@ -93,7 +97,8 @@ int cwirc_sem_destroy(int semid)
    -1 : error allocating the shared memory */
 int cwirc_shm_alloc(int key,int size)
 {
-  return(shmget(key,size,IPC_CREAT | 0600));
+  (void)key;	/* Private key, for the same reason as above */
+  return(shmget(IPC_PRIVATE,size,IPC_CREAT | 0600));
 }
 
 

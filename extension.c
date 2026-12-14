@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 
 #include "types.h"
 #include "cwirc.h"
@@ -81,6 +82,12 @@ char *exec_extension_program(char *fname,int ext_shmid)
     strcpy(errmsg,"Error : can't attach to the extension API's shared memory.");
     return(errmsg);
   }
+
+  /* If the extension we started earlier has already exited (and its SIGCHLD
+     came too early to be reaped), forget about it */
+  if(ext_sharedmem->pid!=-1 &&
+	waitpid(ext_sharedmem->pid,NULL,WNOHANG)==ext_sharedmem->pid)
+    ext_sharedmem->pid=-1;
 
   /* If an extension process is already running, clicking again stops it */
   if(ext_sharedmem->pid!=-1)

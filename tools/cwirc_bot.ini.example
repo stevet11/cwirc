@@ -43,7 +43,8 @@ postamble = <AR> {callsign} <SK>
 #   groups : random code groups (groups, group_length, koch or charset)
 #
 # This plan copies W1AW's timing, measured from their audio : 15 WPM
-# characters with Farnsworth spacing for 5 to 13 WPM, plain 15 and 18 WPM.
+# characters with Farnsworth spacing for 5 to 13 WPM, plain from 15 WPM up.
+# CW channel 10NN sends the newest NN WPM file; get them with w1aw_fetch.py.
 # Whole W1AW files are long (5 WPM : ~18 min, 18 WPM : ~35 min); lower
 # block_words for shorter sessions.
 
@@ -106,8 +107,53 @@ block_words = 0
 preamble =
 postamble =
 
-# Something other than W1AW files : random Koch code groups
 [channel 1020]
+wpm = 20
+mode = file
+file = ~/Documents/ARRL-CW/*_20.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1025]
+wpm = 25
+mode = file
+file = ~/Documents/ARRL-CW/*_25.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1030]
+wpm = 30
+mode = file
+file = ~/Documents/ARRL-CW/*_30.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1035]
+wpm = 35
+mode = file
+file = ~/Documents/ARRL-CW/*_35.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+[channel 1040]
+wpm = 40
+mode = file
+file = ~/Documents/ARRL-CW/*_40.txt
+pick = newest
+block_words = 0
+preamble =
+postamble =
+
+# Something other than W1AW files : random Koch code groups
+[channel 1100]
 wpm = 20
 farnsworth = 12
 mode = groups
@@ -115,7 +161,7 @@ groups = 20
 koch = 10
 
 # Short practice blocks from your own texts
-[channel 1025]
+[channel 1101]
 wpm = 25
 mode = file
 file = ~/.config/cwirc/texts

@@ -45,7 +45,8 @@ PROSIGNS = {'AR': '.-.-.', 'SK': '...-.-', 'BT': '-...-', 'KN': '-.--.',
 DECODE = {v: k for k, v in MORSE.items()}
 
 # W1AW code practice text files mark prosigns with these characters (checked
-# against the matching W1AW audio). A lone '<' ends the 18 WPM files.
+# against the matching W1AW audio). The faster speeds end with a lone '<',
+# which W1AW's audio does not key : it's an end-of-file marker, dropped.
 W1AW_PROSIGNS = {'\x89': ' <BT> ', '\x83': ' <AS> ', '\x82': ' <AR> ',
                  '=': ' <BT> '}
 
@@ -59,7 +60,7 @@ def read_text_file(path):
     raw = raw.replace('\r\n', '\n').replace('\r', '\n').replace('\x1a', '')
     for k, v in W1AW_PROSIGNS.items():
         raw = raw.replace(k, v)
-    raw = re.sub(r'<(?![A-Za-z]{2,3}>)', ' <AR> ', raw)   # lone '<'
+    raw = re.sub(r'<(?![A-Za-z]{2,3}>)', ' ', raw)   # lone '<' : not sent
     return raw.upper()
 DECODE.update({v: '<%s>' % k for k, v in PROSIGNS.items()})
 

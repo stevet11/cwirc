@@ -390,7 +390,11 @@ def main():
     bot = Bot(cfg)
     if a.print:
         for c in bot.cw.values():
-            text = c.compose()
+            try:
+                text = c.compose()
+            except (ValueError, OSError) as e:
+                print('%s\n  ** %s\n' % (c.describe(), e))
+                continue
             frames = cf.to_frames(cf.keying(text, c.wpm, c.farnsworth),
                                   c.number)
             secs = (frames[-1][0] + cf.FRAME_MS) / 1000.0 if frames else 0

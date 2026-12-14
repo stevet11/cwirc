@@ -98,6 +98,14 @@ files. W1AW code practice .txt files from ARRL work as-is; the example
 config serves them on CW channels 1005-1018 with W1AW's own timing (15 WPM
 characters with Farnsworth spacing below 15 WPM), measured from their audio.
 
+Getting W1AW files : tools/w1aw_fetch.py downloads the newest text file for
+every speed (5 to 40 WPM) into ~/Documents/ARRL-CW, skipping files you
+already have. W1AW posts new ones about every two weeks. --mp3 gets the
+audio too, --latest N / --since YYMMDD / --all reach into the archive (back
+to 2013), --list shows what's there without downloading. The files are the
+ARRL's (all rights reserved): fine for your own practice, but ask the ARRL
+before re-sending them publicly, e.g. with the bot on a public IRC network.
+
 To try it locally without a public IRC network :
 
     tools/test_ircd.py                  # tiny IRC server on 127.0.0.1:6667

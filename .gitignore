@@ -6,3 +6,4 @@ common.h
 sounder_down.h
 sounder_up.h
 mksndinclude
+__pycache__/

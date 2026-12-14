@@ -1400,13 +1400,13 @@ static void button_changed(GtkWidget *wd,gpointer button)
   T_BOOL button_active=0;
 
   /* Get the button's state */
-  if((int)button!=IO_CONFIG_SAVE_BUTTON &&
-	(int)button!=PERSONAL_INFO_SAVE_BUTTON &&
-	(int)button!=DECODER_RESET_BUTTON)
+  if(GPOINTER_TO_INT(button)!=IO_CONFIG_SAVE_BUTTON &&
+	GPOINTER_TO_INT(button)!=PERSONAL_INFO_SAVE_BUTTON &&
+	GPOINTER_TO_INT(button)!=DECODER_RESET_BUTTON)
     button_active=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(wd))?1:0;
 
   /* What button was clicked ? */
-  switch((int)button)
+  switch(GPOINTER_TO_INT(button))
   {
   case IAMBIC_RADIO_BUTTON:
     /* The "iambic" toggle changed state. Since "iambic" is the negation of

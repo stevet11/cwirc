@@ -20,13 +20,13 @@
 
 static HANDLE timer=NULL;
 static LARGE_INTEGER freq;
-static LONGLONG next;		/* Next deadline, in performance counter ticks */
-static LONGLONG period;
+static double next;		/* Next deadline, in performance counter ticks */
+static double period;
 static char errmsg[64];
 
 
 
-char *cwirc_timer_start(int rate_hz)
+char *cwirc_timer_start(double rate_hz)
 {
   LARGE_INTEGER now;
 
@@ -42,8 +42,8 @@ char *cwirc_timer_start(int rate_hz)
 
   QueryPerformanceFrequency(&freq);
   QueryPerformanceCounter(&now);
-  period=freq.QuadPart/rate_hz;
-  next=now.QuadPart;
+  period=(double)freq.QuadPart/rate_hz;
+  next=(double)now.QuadPart;
 
   return(NULL);
 }
@@ -64,9 +64,9 @@ int cwirc_timer_wait(void)
   /* If we've fallen more than 100ms behind, resynchronize instead of trying
      to catch up in a burst */
   if(now.QuadPart-next>freq.QuadPart/10)
-    next=now.QuadPart;
+    next=(double)now.QuadPart;
 
-  remain=next-now.QuadPart;
+  remain=(LONGLONG)(next-now.QuadPart);
   if(remain<=0)
     return(0);
 

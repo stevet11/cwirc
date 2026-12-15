@@ -1,10 +1,12 @@
 /* CWirc - sound output, Windows version (waveOut)
 
-   The I/O loop produces sound in ticks of 64 frames (1.45ms). Those are
-   gathered into a ring of small waveOut blocks ; cwirc_snd_write() blocks
-   when every block is queued, until the oldest one has played. That paces
-   the I/O loop the way ALSA's blocking write does on Linux, with about
-   BLOCK_FRAMES*NB_BLOCKS frames (~35ms) of latency.
+   The I/O loop produces sound in ticks of 64 frames (1.45ms), paced by the
+   timer (see cwirc_snd_paces()) : waveOut doesn't pace it well (in a VM, small
+   blocks starve the audio engine and slow the whole loop down). The ticks are
+   gathered into 10ms blocks, and cwirc_snd_write() never blocks : it keeps
+   about "latency" worth of blocks queued. When the queue runs dry (the device
+   is faster than the timer, or we were late), it's topped up with silence ;
+   when it grows too long (the device is slower), a block is dropped.
 
    Sound device names (the "Sound device" setting) :
      default      the Windows default output (follows the system setting)
@@ -25,19 +27,21 @@
 
 
 
-#define BLOCK_FRAMES	128
-#define MAX_BLOCKS	64
+#define BLOCK_MS	10	/* Block length : the audio engine's period */
+#define MAX_BLOCKS	32
 
 
 
 static HWAVEOUT wo=NULL;
-static HANDLE done_event=NULL;
 static WAVEHDR hdr[MAX_BLOCKS];
 static T_S16 *bufs=NULL;
-static int nb_blocks;
+static int block_frames;
 static int nb_channels;
-static int cur;			/* Block being filled */
-static int fill;		/* Frames in the current block */
+static int target;		/* Blocks we try to keep queued */
+static int head;		/* Oldest queued block */
+static int inflight;		/* Blocks queued in the device */
+static int fill;		/* Frames in the block being filled */
+static long underruns,drops;
 static char errmsg[512];
 
 
@@ -102,6 +106,14 @@ static int find_device(const char *device,UINT *dev)
 
 
 
+/* The timer paces the I/O loop, not the sound device */
+int cwirc_snd_paces(void)
+{
+  return(0);
+}
+
+
+
 char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
 {
   WAVEFORMATEX fmt;
@@ -116,13 +128,15 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
     return(errmsg);
   }
 
-  /* Enough blocks to cover the requested latency */
-  nb_blocks=(int)(((double)latency_us*rate/1000000.0)/BLOCK_FRAMES+.5);
-  if(nb_blocks<4)
-    nb_blocks=4;
-  if(nb_blocks>MAX_BLOCKS)
-    nb_blocks=MAX_BLOCKS;
+  block_frames=rate*BLOCK_MS/1000;
   nb_channels=channels;
+
+  /* Enough blocks to cover the requested latency */
+  target=(latency_us/1000+BLOCK_MS-1)/BLOCK_MS;
+  if(target<3)
+    target=3;
+  if(target>MAX_BLOCKS-4)
+    target=MAX_BLOCKS-4;
 
   memset(&fmt,0,sizeof(fmt));
   fmt.wFormatTag=WAVE_FORMAT_PCM;
@@ -132,14 +146,7 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
   fmt.nBlockAlign=(WORD)(channels*2);
   fmt.nAvgBytesPerSec=rate*fmt.nBlockAlign;
 
-  if((done_event=CreateEventW(NULL,FALSE,FALSE,NULL))==NULL)
-  {
-    snprintf(errmsg,sizeof(errmsg),"cannot create sound event");
-    return(errmsg);
-  }
-
-  if((r=waveOutOpen(&wo,dev,&fmt,(DWORD_PTR)done_event,0,
-	CALLBACK_EVENT))!=MMSYSERR_NOERROR)
+  if((r=waveOutOpen(&wo,dev,&fmt,0,0,CALLBACK_NULL))!=MMSYSERR_NOERROR)
   {
     wchar_t wtext[MAXERRORLENGTH];
     char text[MAXERRORLENGTH*3];
@@ -148,13 +155,12 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
     WideCharToMultiByte(CP_UTF8,0,wtext,-1,text,sizeof(text),NULL,NULL);
     snprintf(errmsg,sizeof(errmsg),"cannot open sound device %s : %s",device,
 	text);
-    CloseHandle(done_event);
-    done_event=NULL;
     wo=NULL;
     return(errmsg);
   }
 
-  if((bufs=calloc((size_t)nb_blocks*BLOCK_FRAMES*channels,sizeof(T_S16)))==NULL)
+  if((bufs=calloc((size_t)MAX_BLOCKS*block_frames*channels,sizeof(T_S16)))==
+	NULL)
   {
     cwirc_snd_close();
     snprintf(errmsg,sizeof(errmsg),"out of memory");
@@ -162,61 +168,106 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
   }
 
   memset(hdr,0,sizeof(hdr));
-  for(i=0;i<nb_blocks;i++)
+  for(i=0;i<MAX_BLOCKS;i++)
   {
-    hdr[i].lpData=(LPSTR)(bufs+(size_t)i*BLOCK_FRAMES*channels);
-    hdr[i].dwBufferLength=BLOCK_FRAMES*fmt.nBlockAlign;
+    hdr[i].lpData=(LPSTR)(bufs+(size_t)i*block_frames*channels);
+    hdr[i].dwBufferLength=block_frames*fmt.nBlockAlign;
     if(waveOutPrepareHeader(wo,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)
     {
       cwirc_snd_close();
       snprintf(errmsg,sizeof(errmsg),"cannot prepare sound buffers");
       return(errmsg);
     }
-    hdr[i].dwFlags|=WHDR_DONE;		/* Free to fill */
   }
-  cur=0;
+  head=0;
+  inflight=0;
   fill=0;
+  underruns=-1;		/* The start isn't one */
+  drops=0;
 
   return(NULL);
 }
 
 
 
+/* Queue block number b. Return 0 or -1 */
+static int queue_block(int b)
+{
+  if(waveOutWrite(wo,&hdr[b],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)
+    return(-1);
+  inflight++;
+  return(0);
+}
+
+
+
+/* Queue the block that's just been filled, keeping the queue near target.
+   The block being filled is always the one after the queued ones : playing
+   blocks moves head up as much as it takes inflight down. */
+static int submit(void)
+{
+  int cur=(head+inflight)%MAX_BLOCKS;
+  int b;
+
+  /* Forget the blocks that have played */
+  while(inflight && (hdr[head].dwFlags & WHDR_DONE))
+  {
+    head=(head+1)%MAX_BLOCKS;
+    inflight--;
+  }
+
+  /* The device is slower than us : drop this block (it gets refilled) */
+  if(inflight>=target+4)
+  {
+    drops++;
+    return(0);
+  }
+
+  if(queue_block(cur))
+    return(-1);
+
+  /* Ran dry (or just starting) : add silence up to the target */
+  if(inflight==1)
+  {
+    underruns++;
+    while(inflight<target)
+    {
+      b=(head+inflight)%MAX_BLOCKS;
+      memset(hdr[b].lpData,0,hdr[b].dwBufferLength);
+      if(queue_block(b))
+        return(-1);
+    }
+  }
+
+  return(0);
+}
+
+
+
 int cwirc_snd_write(const T_S16 *frames,int nframes)
 {
-  int done=0,n;
+  int done=0,n,cur;
 
   if(wo==NULL)
     return(-1);
 
   while(done<nframes)
   {
-    /* Starting a block : wait until it has finished playing */
-    if(fill==0)
-      while(!(hdr[cur].dwFlags & WHDR_DONE))
-        if(WaitForSingleObject(done_event,1000)==WAIT_TIMEOUT &&
-		!(hdr[cur].dwFlags & WHDR_DONE))
-          return(-1);			/* The device is stuck */
-
+    cur=(head+inflight)%MAX_BLOCKS;
     n=nframes-done;
-    if(n>BLOCK_FRAMES-fill)
-      n=BLOCK_FRAMES-fill;
+    if(n>block_frames-fill)
+      n=block_frames-fill;
     memcpy(hdr[cur].lpData+(size_t)fill*nb_channels*sizeof(T_S16),
 	frames+(size_t)done*nb_channels,(size_t)n*nb_channels*sizeof(T_S16));
     fill+=n;
     done+=n;
 
     /* Block full : queue it */
-    if(fill==BLOCK_FRAMES)
+    if(fill==block_frames)
     {
-      hdr[cur].dwFlags&=~WHDR_DONE;
-      if(waveOutWrite(wo,&hdr[cur],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)
-      {
-        hdr[cur].dwFlags|=WHDR_DONE;
-        return(-1);
-      }
-      cur=(cur+1)%nb_blocks;
       fill=0;
+      if(submit())
+        return(-1);
     }
   }
 
@@ -229,19 +280,17 @@ void cwirc_snd_close(void)
 {
   int i;
 
+  if(getenv("CWIRC_SND_DEBUG"))
+    fprintf(stderr,"sound : %ld underruns, %ld blocks dropped\n",underruns,
+	drops);
   if(wo!=NULL)
   {
     waveOutReset(wo);			/* Returns all the queued blocks */
-    for(i=0;i<nb_blocks;i++)
+    for(i=0;i<MAX_BLOCKS;i++)
       if(hdr[i].dwFlags & WHDR_PREPARED)
         waveOutUnprepareHeader(wo,&hdr[i],sizeof(WAVEHDR));
     waveOutClose(wo);
     wo=NULL;
-  }
-  if(done_event!=NULL)
-  {
-    CloseHandle(done_event);
-    done_event=NULL;
   }
   free(bufs);
   bufs=NULL;

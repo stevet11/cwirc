@@ -19,14 +19,14 @@ static char errmsg[64];
 
 
 
-char *cwirc_timer_start(int rate_hz)
+char *cwirc_timer_start(double rate_hz)
 {
   if(clock_gettime(CLOCK_MONOTONIC,&timer_next)==-1)
   {
     snprintf(errmsg,sizeof(errmsg),"cannot read the monotonic clock.");
     return(errmsg);
   }
-  period_ns=1000000000L/rate_hz;
+  period_ns=(long)(1e9/rate_hz+.5);
   timer_running=1;
 
   return(NULL);

@@ -79,3 +79,11 @@ frontend forks the I/O process. On Windows those are threads (a watchdog
 thread inside HexChat, an I/O thread inside the frontend), and the frontend
 and extensions are separate .exe programs as on Linux. All the parts still
 talk through the shared memory block, so the protocol is identical.
+
+Timing : on Linux, ALSA's blocking write paces the I/O loop (one tick per
+64 sound frames, 1.45ms). waveOut can't do that : in a VM especially, the
+audio engine takes small blocks slowly, which made the whole loop run late,
+stretching the keyer and decoder timing (sticky keying). So on Windows a high
+resolution timer paces the loop, and the sound goes out in 10ms blocks with
+about 30ms queued, topped up with silence if the device runs dry or trimmed
+if it falls behind. Set CWIRC_SND_DEBUG=1 to print underrun/drop counts.

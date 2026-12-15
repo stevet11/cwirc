@@ -16,6 +16,14 @@ static char errmsg[1100];
 
 
 /* Open the ALSA PCM device (e.g. "default", "pipewire", "pulse", "hw:0") */
+/* ALSA's blocking write paces the I/O loop */
+int cwirc_snd_paces(void)
+{
+  return(1);
+}
+
+
+
 char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
 {
   int err;

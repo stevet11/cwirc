@@ -14,8 +14,11 @@
 
 #include "types.h"
 
-/* Sound output : interleaved signed 16-bit frames. cwirc_snd_write() blocks
-   until there's room, which paces the I/O loop. */
+/* Sound output : interleaved signed 16-bit frames. If cwirc_snd_paces()
+   says so, cwirc_snd_write() blocks until there's room, which paces the I/O
+   loop (ALSA). Otherwise it doesn't block, and the I/O loop is paced by the
+   timer (waveOut). */
+int cwirc_snd_paces(void);
 char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us);
 int cwirc_snd_write(const T_S16 *frames,int nframes);	/* <0 on error */
 void cwirc_snd_close(void);
@@ -28,8 +31,8 @@ int cwirc_serial_set_dtr(T_BOOL on);			/* 0 or -1 */
 int cwirc_serial_set_rts(T_BOOL on);			/* 0 or -1 */
 void cwirc_serial_close(void);
 
-/* Periodic timer that paces the I/O loop when there's no sound card */
-char *cwirc_timer_start(int rate_hz);
+/* Periodic timer that paces the I/O loop when the sound device doesn't */
+char *cwirc_timer_start(double rate_hz);
 int cwirc_timer_wait(void);				/* 0 or -1 */
 void cwirc_timer_stop(void);
 

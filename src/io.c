@@ -60,7 +60,7 @@ static int io_process(int shmid,int ext_shmid);
 static int io_task_main(void *arg);
 static char *open_snd_dev(char *snddev);
 static char *open_serial_dev(char *serialdev);
-static char *open_rtc_dev(void);
+static char *open_rtc_dev(double rate);
 static void close_snd_dev(void);
 static void close_serial_dev(void);
 static void close_rtc_dev(void);
@@ -216,13 +216,24 @@ static int io_process(int shmid,int ext_shmid)
         continue;
       }
 
+      /* If writing to it doesn't pace us, the timer does : one tick per
+         sound fragment */
+      if(!cwirc_snd_paces() && (errormsg=open_rtc_dev((double)DSP_SAMPLE_FREQ/
+	(double)SAMPLES_PER_TICK))!=NULL)
+      {
+        send_errmsg("Error : %s\n",errormsg);
+        cleanup();
+        process_in_error=1;
+        continue;
+      }
+
       ticklen=((double)1000*(double)SAMPLES_PER_TICK)/(double)DSP_SAMPLE_FREQ;
       samples_per_tick=SAMPLES_PER_TICK;
     }
     else
     {
       /* Open the rtc instead, to give us a nice fast timing device */
-      if((errormsg=open_rtc_dev())!=NULL)
+      if((errormsg=open_rtc_dev(RTC_RATE))!=NULL)
       {
         send_errmsg("Error : %s\n",errormsg);
         cleanup();
@@ -636,9 +647,12 @@ static int io_process(int shmid,int ext_shmid)
           /* Release the semaphore to prevent being reconfigured while we work*/
           cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_WORKING);
 
-          /* Write the sound fragment through the sound device. It blocks
-             until there's room in the buffer, which paces this loop. */
+          /* Write the sound fragment through the sound device. Either it
+             blocks until there's room in the buffer, which paces this loop,
+             or we wait for the next timer tick. */
           i=cwirc_snd_write(frag,samples_per_tick);
+          if(i>=0 && timer_open && wait_next_tick()==-1)
+            i=-1;
 
           /* Did we encounter a write error ? */
           if(i<0)
@@ -860,11 +874,11 @@ static char *open_serial_dev(char *serialdev)
 
 
 /* Start the periodic timer that paces us when there's no sound card */
-static char *open_rtc_dev(void)
+static char *open_rtc_dev(double rate)
 {
   char *err;
 
-  if((err=cwirc_timer_start(RTC_RATE))==NULL)
+  if((err=cwirc_timer_start(rate))==NULL)
     timer_open=1;
   return(err);
 }

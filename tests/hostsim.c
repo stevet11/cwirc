@@ -443,13 +443,51 @@ static void reset_decoder(void)
   pump_until(NULL,300);
 }
 
+/* How key() presses the key : posting the mouse messages to the key control
+   (CWirc only), or as real mouse input (Windows' input path too ; needs the
+   interactive desktop, and moves the mouse pointer) */
+static int use_sendinput=0;
+
+/* Actual key events, for --timing : time and state */
+#define MAX_KEYED 1024
+static double keyed_t[MAX_KEYED];
+static int keyed_down[MAX_KEYED];
+static int nb_keyed;
+
+/* Put the mouse pointer over the key, with the panel on top */
+static void point_at_key(void)
+{
+  RECT rc;
+
+  SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
+  SetForegroundWindow(panel);
+  GetWindowRect(key_wdg,&rc);
+  SetCursorPos((rc.left+rc.right)/2,(rc.top+rc.bottom)/2);
+  pump_until(NULL,300);
+}
+
 /* Hold the (straight) key down or up for ms, while pumping */
 static void key(int down,double ms)
 {
   double end;
 
-  PostMessageW(key_wdg,down?WM_LBUTTONDOWN:WM_LBUTTONUP,down?MK_LBUTTON:0,
+  if(use_sendinput)
+  {
+    INPUT in;
+
+    memset(&in,0,sizeof(in));
+    in.type=INPUT_MOUSE;
+    in.mi.dwFlags=down?MOUSEEVENTF_LEFTDOWN:MOUSEEVENTF_LEFTUP;
+    SendInput(1,&in,sizeof(in));
+  }
+  else
+    PostMessageW(key_wdg,down?WM_LBUTTONDOWN:WM_LBUTTONUP,down?MK_LBUTTON:0,
 	MAKELPARAM(10,10));
+  if(nb_keyed<MAX_KEYED)
+  {
+    keyed_t[nb_keyed]=now_ms();
+    keyed_down[nb_keyed++]=down;
+  }
   end=now_ms()+ms;
   while(now_ms()<end-2)
   {
@@ -497,6 +535,34 @@ static void send_text(const char *text,double wpm)
     key(0,dit*2);
   }
 }
+
+/* Key a fixed pattern of presses and gaps of various lengths, like a
+   straight key at 10 to 30 WPM */
+static void send_timing_pattern(void)
+{
+  static const int downs[]={40,60,120,180,50,90,250,70,150,45};
+  static const int ups[]={40,60,90,150,55,200,45,120,75};
+  int i;
+
+  key(0,300);
+  for(i=0;i<60;i++)
+  {
+    key(1,downs[i%10]);
+    key(0,ups[i%9]);
+  }
+  key(0,500);
+}
+
+/* Print the keying as it actually happened : ms down (+) and up (-) */
+static void print_keyed(void)
+{
+  int i;
+
+  printf("KEYED");
+  for(i=1;i+1<nb_keyed;i++)
+    printf(" %+.1f",(keyed_down[i]?1:-1)*(keyed_t[i+1]-keyed_t[i]));
+  printf("\n");
+}
 #endif
 
 
@@ -521,7 +587,7 @@ int main(int argc,char *argv[])
   char *name,*desc,*version;
   const char *send=NULL,*rxfile=NULL,*expect=NULL;
   double wpm=15;
-  int loopback=0;
+  int loopback=0,timing=0;
   int i;
 #ifdef _WIN32
   HMODULE lib;
@@ -534,7 +600,9 @@ int main(int argc,char *argv[])
   if(argc<2)
   {
     fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
-	"[--loopback] [--expect TEXT]\n",argv[0]);
+	"[--loopback] [--expect TEXT]\n"
+	"Windows : [--extension NAME] [--sendinput] [--timing post|input]\n",
+	argv[0]);
     return(2);
   }
   for(i=2;i<argc;i++)
@@ -546,6 +614,12 @@ int main(int argc,char *argv[])
     else if(!strcmp(argv[i],"--loopback")) loopback=1;
 #ifdef _WIN32
     else if(!strcmp(argv[i],"--extension") && i+1<argc) extension=argv[++i];
+    else if(!strcmp(argv[i],"--timing") && i+1<argc)
+    {
+      timing=1;
+      use_sendinput=!strcmp(argv[++i],"input");
+    }
+    else if(!strcmp(argv[i],"--sendinput")) use_sendinput=1;
 #endif
     else
     {
@@ -612,12 +686,24 @@ int main(int argc,char *argv[])
   pump_until(NULL,1000);
   check(!error_popups(),"no error popup from the I/O thread");
 
-  /* 2. Key some morse */
-  if(send!=NULL && key_wdg!=NULL)
+  /* 2. Key some morse, or the timing pattern */
+  if((send!=NULL || timing) && key_wdg!=NULL)
   {
     reset_decoder();
-    printf("keying \"%s\" at %.0f WPM ...\n",send,wpm);
-    send_text(send,wpm);
+    if(use_sendinput)
+      point_at_key();
+    if(timing)
+    {
+      printf("keying the timing pattern (%s) ...\n",
+	use_sendinput?"SendInput":"PostMessage");
+      send_timing_pattern();
+      print_keyed();
+    }
+    else
+    {
+      printf("keying \"%s\" at %.0f WPM ...\n",send,wpm);
+      send_text(send,wpm);
+    }
     pump_until(NULL,500);
     decoder_text(text,sizeof(text));
     printf("local decoder : \"%s\"\n",text);

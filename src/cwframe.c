@@ -16,7 +16,7 @@
 #include "cwirc.h"
 #include "grid.h"
 #include "propagation.h"
-#include "io.h"
+#include "cwio.h"
 #include "ipc.h"
 
 

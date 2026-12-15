@@ -1,7 +1,7 @@
 /* CWirc - X-Chat plugin for sending and receiving raw morse code over IRC
    (c) Pierre-Philippe Coupard - 18/06/2003
 
-   Graphical user interface
+   Graphical user interface (GTK 2, POSIX)
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details
@@ -21,11 +21,12 @@
 #include "cwirc.h"
 #include "rcfile.h"
 #include "grid.h"
-#include "io.h"
+#include "cwio.h"
 #include "cwdecoder.h"
 #include "extension.h"
 #include "keyer.h"
 #include "ipc.h"
+#include "platform.h"
 #include "smeter.xpm"
 #include "sidetone.xpm"
 #include "straightkey.xpm"
@@ -1195,7 +1196,7 @@ int cwirc_ui(int ext_shmid)
   gtk_main();
 
   /* Save the current settings in the configuration file */
-  cwirc_save_rcfile(RCFILE);
+  cwirc_save_rcfile(cwirc_rcfile_path());
 
   return(0);
 }
@@ -1565,7 +1566,7 @@ static void button_changed(GtkWidget *wd,gpointer button)
     cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_WORKING);
   
     /* Save the settings in the configuration file */
-    cwirc_save_rcfile(RCFILE);
+    cwirc_save_rcfile(cwirc_rcfile_path());
     break;
 
   case REPLY_TO_CTCP_TOGGLE_BUTTON:
@@ -1685,7 +1686,7 @@ static void button_changed(GtkWidget *wd,gpointer button)
     cwirc_sem_V(sharedmem->semid,SEM_PERSONAL_INFO);
   
     /* Save the settings in the configuration file */
-    cwirc_save_rcfile(RCFILE);
+    cwirc_save_rcfile(cwirc_rcfile_path());
   
     /* Change the sensitivity and title of the propagation simulation zone in
        case a valid grid square was given */
@@ -1919,7 +1920,10 @@ static void error_popup(char *message)
 static gint gtk_timeout(gpointer data)
 {
   char wpm[9];
-  
+
+  /* Notice if the I/O process or the extension program have exited */
+  cwirc_frontend_poll();
+
   /* Check if we have a message from the I/O process */
   if(!cwirc_sem_P(sharedmem->semid,SEM_IO_PROCESS_MSG))	/* Acquire semaphore */
   {

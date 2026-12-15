@@ -11,10 +11,6 @@
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
-#include <unistd.h>
-#include <signal.h>
-#include <sys/types.h>
-#include <sys/wait.h>
 
 #include <hexchat-plugin.h>
 
@@ -23,6 +19,7 @@
 #include "cwirc.h"
 #include "cwframe.h"
 #include "ipc.h"
+#include "platform.h"
 
 
 
@@ -31,8 +28,7 @@ struct cwirc_shm_block *sharedmem;
 static hexchat_plugin *ph;		/* plugin handle */
 static hexchat_hook *hc_hook[12];
 static T_BOOL plugin_enabled=0;
-static pid_t watchdog_pid;
-static pid_t frontend_pid;
+static cwirc_task_t watchdog_task=0;
 static char ctcp_reply[128+MAX_NICK_SIZE]="";
 static char locked_channel[MAX_CHANNEL_NAME_SIZE]="";
 static char locked_server[MAX_SERVER_NAME_SIZE]="";
@@ -41,9 +37,14 @@ static int shmid=-1;
 
 
 /* Prototypes */
-int hexchat_plugin_init(hexchat_plugin *plugin_handle, char **plugin_name,
-			char **plugin_desc, char **plugin_version, char *arg);
-int hexchat_plugin_deinit(void);
+CWIRC_EXPORT int hexchat_plugin_init(hexchat_plugin *plugin_handle,
+			char **plugin_name,char **plugin_desc,
+			char **plugin_version, char *arg);
+CWIRC_EXPORT int hexchat_plugin_deinit(void);
+CWIRC_EXPORT void hexchat_plugin_get_info(char **name, char **desc,
+			char **version, void **reserved);
+static int frontend_watchdog(void *shmid_ptr);
+static void post_frontend_msg(char *msg);
 static int enable_cb(char *word[], char *word_eol[], void *userdata);
 static void disable_plugin(void);
 static int msg_receive_cb(char *word[], void *userdata);
@@ -57,8 +58,21 @@ static void clean_exit_hdlr(int nothing);
 
 
 
+/* Let HexChat show the plugin's details without loading it */
+CWIRC_EXPORT void hexchat_plugin_get_info(char **name, char **desc,
+			char **version, void **reserved)
+{
+  *name="CWirc";
+  *desc="Send and receive raw morse code over IRC";
+  *version=VERSION;
+  if(reserved)
+    *reserved=NULL;
+}
+
+
+
 /* Register the plugin */
-int hexchat_plugin_init(hexchat_plugin *plugin_handle, char **plugin_name,
+CWIRC_EXPORT int hexchat_plugin_init(hexchat_plugin *plugin_handle, char **plugin_name,
 			char **plugin_desc, char **plugin_version, char *arg)
 {
   plugin_enabled=0;
@@ -100,7 +114,7 @@ int hexchat_plugin_init(hexchat_plugin *plugin_handle, char **plugin_name,
 
 
 /* Deregister the plugin */
-int hexchat_plugin_deinit(void)
+CWIRC_EXPORT int hexchat_plugin_deinit(void)
 {
   int i;
 
@@ -130,13 +144,7 @@ int hexchat_plugin_deinit(void)
 /* Enable the plugin */
 static int enable_cb(char *word[], char *word_eol[], void *userdata)
 {
-  char shmid_string[32];
-  char frontend_msg[FRONTEND_MSG_SIZE];
-  int frontend_stdout_pipe[2];
-  FILE *frontend_stdout;
-  int caught_sigs_not_sigchld[]={SIGHUP,SIGINT,SIGKILL,SIGPIPE,SIGIO,	\
-		SIGPROF,SIGTERM,SIGUSR1,SIGUSR2,SIGVTALRM,SIGURG,-1};
-  struct sigaction sigact;
+  static int shmid_arg;
   int i;
 
   /* Disable the plugin if it's already enabled */
@@ -159,7 +167,6 @@ static int enable_cb(char *word[], char *word_eol[], void *userdata)
   if((sharedmem=(struct cwirc_shm_block *)cwirc_shm_attach(shmid))
 	==(struct cwirc_shm_block *)-1)
   {
-    cwirc_shm_detach(sharedmem);
     cwirc_shm_free(shmid);
     hexchat_printf(ph,"CWirc : error : can't attach to the shared memory.\n");
     return(HEXCHAT_EAT_ALL);
@@ -189,6 +196,7 @@ static int enable_cb(char *word[], char *word_eol[], void *userdata)
   sharedmem->give_callsign_in_ctcp_reply=0;
   sharedmem->give_gridsquare_in_ctcp_reply=0;
   sharedmem->give_cwchannel_in_ctcp_reply=0;
+  sharedmem->frontend_msg[0]=0;
 
   /* Make sure the plugin isn't locked on any channel */
   locked_channel[0]=0;
@@ -202,111 +210,18 @@ static int enable_cb(char *word[], char *word_eol[], void *userdata)
     return(HEXCHAT_EAT_ALL);
   }
 
-  /* Spawn the frontend */
+  /* Spawn the frontend, from a watchdog that escapes the HexChat execution
+     context (a child process on POSIX, a thread on Windows) */
   sharedmem->stop_frontend=0;
   sharedmem->frontend_stopped=0;
-  switch((watchdog_pid=fork()))	/* Escape from the X-Chat execution context */
+  shmid_arg=shmid;
+  if(cwirc_task_start(&watchdog_task,frontend_watchdog,&shmid_arg))
   {
-  case -1:			/* Error fork()ing */
     cwirc_sem_destroy(sharedmem->semid);
     cwirc_shm_detach(sharedmem);
     cwirc_shm_free(shmid);
-    hexchat_printf(ph,"CWirc : error : can't spawn frontend watchdog process.\n");
+    hexchat_printf(ph,"CWirc : error : can't spawn frontend watchdog.\n");
     return(HEXCHAT_EAT_ALL);
-    break;
-
-  case 0:			/* I'm the 1st child */
-    /* Make sure we catch all signals other than SIGCHLD to exit cleanly */
-    for(i=0;caught_sigs_not_sigchld[i]!=-1;i++)
-      signal(caught_sigs_not_sigchld[i],&clean_exit_hdlr);
-
-    /* Make sure we catch the frontend process' death (but not its stopping) */
-    sigact.sa_handler=clean_exit_hdlr;
-    sigemptyset(&sigact.sa_mask);
-    sigact.sa_flags=SA_NOCLDSTOP;
-    sigaction(SIGCHLD,&sigact,NULL);
-
-    /* Make a pipe to catch the frontend's stdout */
-    if(pipe(frontend_stdout_pipe))
-    {
-      printf("CWirc : error : cannot create unnamed pipe.\n");
-      fflush(stdout);
-      _exit(0);
-    }
-
-    switch((frontend_pid=fork()))	/* Spawn the frontend process proper */
-    {
-    case -1:			/* Error fork()ing */
-      printf("CWirc : error : cannot spawn frontend process.\n");
-      fflush(stdout);
-      _exit(0);
-      break;
-
-    case 0:			/* I'm the 2nd child */
-      /* Connect my stdout to the pipe and close the reading end of the pipe */
-      close(1);
-      dup(frontend_stdout_pipe[1]);
-      close(frontend_stdout_pipe[0]);
-
-      /* Spawn the frontend and pass it the id of the shared memory block */
-      sprintf(shmid_string,"0x%0x",shmid);
-      /* Try the installed location first, then fall back on the PATH */
-      execl(FRONTEND_PATH,FRONTEND,shmid_string,(char *)NULL);
-      execlp(FRONTEND,FRONTEND,shmid_string,(char *)NULL);
-      printf("CWirc : error : cannot execute \"%s\".\n",FRONTEND_PATH);
-      fflush(stdout);
-      sharedmem->frontend_stopped=1;
-      _exit(0);
-      break;
-
-    default:
-      /* Close the writing end of the pipe */
-      close(frontend_stdout_pipe[1]);
-      frontend_stdout=fdopen(frontend_stdout_pipe[0],"r");
-
-      /* Capture what the frontend says. If the pipe closes, the frontend has
-         died. */
-      while(fgets(frontend_msg,FRONTEND_MSG_SIZE,frontend_stdout)!=NULL)
-      {
-        /* Zap trailing CR or LFs */
-        i=strlen(frontend_msg);
-        while(i && (frontend_msg[i-1]=='\n' || frontend_msg[i-1]=='\r'))
-          frontend_msg[--i]=0;
-
-        /* Send the message for display in the X-Chat window : */
-        i=1;
-        do
-        {
-          if(!cwirc_sem_P(sharedmem->semid,SEM_FRONTEND_MSG))	/* Acquire sem*/
-          {
-            if(!sharedmem->frontend_msg[0])
-            {
-              strncpy(sharedmem->frontend_msg,frontend_msg,FRONTEND_MSG_SIZE);
-              sharedmem->frontend_msg[FRONTEND_MSG_SIZE-1]=0;
-              i=0;
-            }
-            /* Release the semaphore */
-            cwirc_sem_V(sharedmem->semid,SEM_FRONTEND_MSG);
-          }
-          /* If we couldn't send the message, sleep a bit */
-          if(i)
-            usleep(10000);
-        }
-        while(i);
-      }
-
-      sharedmem->stop_frontend=1;
-
-      /* Reap the frontend's process */
-      waitpid(frontend_pid,NULL,0);
-
-      /* Mark the frontend as stopped */
-      sharedmem->frontend_stopped=1;
-
-      _exit(0);
-      break;
-    }
-    break;
   }
 
   /* Hook the additional callbacks we need when the plugin is enabled */
@@ -337,8 +252,8 @@ void disable_plugin(void)
 {
   int i;
   
-  /* Reap the frontend watchdog process */
-  waitpid(watchdog_pid,NULL,0);
+  /* Reap the frontend watchdog */
+  cwirc_task_wait(&watchdog_task);
 
   /* Unhook the callbacks we don't need when the plugin is disabled */
   for(i=5;i<12;i++)
@@ -728,6 +643,94 @@ static int cwunlock_cb(char *word[], char *word_eol[], void *userdata)
   locked_channel[0]=locked_server[0]=0;
 
   return(HEXCHAT_EAT_ALL);
+}
+
+
+
+/* Frontend watchdog : runs the frontend, passes what it prints on to the
+   plugin for display in the HexChat window, and flags it as stopped when it
+   exits. Runs in a child process on POSIX and a thread on Windows, so it
+   only talks to the plugin through the shared memory block. */
+static int frontend_watchdog(void *shmid_ptr)
+{
+  char shmid_string[32];
+  char frontend_msg[FRONTEND_MSG_SIZE];
+  const char *argv[3];
+  cwirc_proc_t frontend=0;
+  FILE *frontend_stdout=NULL;
+  int i;
+
+  /* Make sure we stop the frontend if we get a termination signal */
+  cwirc_catch_exit_signals(clean_exit_hdlr);
+
+  /* Spawn the frontend and pass it the id of the shared memory block. Try
+     the installed location first, then fall back on the PATH */
+  snprintf(shmid_string,sizeof(shmid_string),"0x%0x",*(int *)shmid_ptr);
+  argv[0]=FRONTEND;
+  argv[1]=shmid_string;
+  argv[2]=NULL;
+  if((frontend=cwirc_proc_spawn(cwirc_frontend_path(),argv,1,
+	&frontend_stdout))==0 || frontend_stdout==NULL)
+  {
+    snprintf(frontend_msg,sizeof(frontend_msg),
+	"CWirc : error : cannot execute \"%s\".",cwirc_frontend_path());
+    post_frontend_msg(frontend_msg);
+    if(frontend)
+      cwirc_proc_wait(&frontend);
+    sharedmem->stop_frontend=1;
+    sharedmem->frontend_stopped=1;
+    return(0);
+  }
+
+  /* Capture what the frontend says. If the pipe closes, the frontend has
+     died. */
+  while(fgets(frontend_msg,FRONTEND_MSG_SIZE,frontend_stdout)!=NULL)
+  {
+    /* Zap trailing CR or LFs */
+    i=strlen(frontend_msg);
+    while(i && (frontend_msg[i-1]=='\n' || frontend_msg[i-1]=='\r'))
+      frontend_msg[--i]=0;
+
+    post_frontend_msg(frontend_msg);
+  }
+  fclose(frontend_stdout);
+
+  sharedmem->stop_frontend=1;
+
+  /* Reap the frontend's process */
+  cwirc_proc_wait(&frontend);
+
+  /* Mark the frontend as stopped */
+  sharedmem->frontend_stopped=1;
+
+  return(0);
+}
+
+
+
+/* Hand a message over to the plugin for display in the HexChat window */
+static void post_frontend_msg(char *msg)
+{
+  int i=1;
+
+  do
+  {
+    if(!cwirc_sem_P(sharedmem->semid,SEM_FRONTEND_MSG))	/* Acquire sem */
+    {
+      if(!sharedmem->frontend_msg[0])
+      {
+        strncpy(sharedmem->frontend_msg,msg,FRONTEND_MSG_SIZE);
+        sharedmem->frontend_msg[FRONTEND_MSG_SIZE-1]=0;
+        i=0;
+      }
+      /* Release the semaphore */
+      cwirc_sem_V(sharedmem->semid,SEM_FRONTEND_MSG);
+    }
+    /* If we couldn't send the message, sleep a bit */
+    if(i)
+      cwirc_sleep_ms(10);
+  }
+  while(i && !sharedmem->frontend_stopped);
 }
 
 

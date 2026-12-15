@@ -9,23 +9,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <signal.h>
-#include <errno.h>
 #include <time.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <sys/time.h>
-#include <sys/resource.h>
 
 #include "types.h"
 #include "cwirc.h"
 #include "common.h"
 #include "rcfile.h"
-#include "io.h"
+#include "cwio.h"
 #include "gui.h"
 #include "extension.h"
 #include "ipc.h"
+#include "platform.h"
 
 
 
@@ -34,12 +28,10 @@ struct cwirc_shm_block *sharedmem;
 int shmid;
 int ext_shmid;		/* Extension API's shared memory id */
 struct cwirc_extension_api *ext_sharedmem;
-int io_process_pid=-1;
 
 
 
 /* Prototypes */
-static void sigchld_hdlr(int nothing);
 static void clean_exit_hdlr(int nothing);
 
 
@@ -48,34 +40,24 @@ static void clean_exit_hdlr(int nothing);
 int main(int argc,char *argv[])
 {
   char *errmsg;
-  int caught_sigs_not_sigchld[]={SIGHUP,SIGINT,SIGKILL,SIGPIPE,SIGIO,	\
-		SIGPROF,SIGTERM,SIGUSR1,SIGUSR2,SIGVTALRM,SIGURG,-1};
-  struct sigaction sigact;
-  int normal_priority;
+  char *end=NULL;
   int i;
 
-  /* Find out our current priority */
-  errno=0;
-  normal_priority=getpriority(PRIO_PROCESS,0);
-  if(errno)			/* Error finding out the priority ? */
-    normal_priority=-99;	/* Forget about the whole priority thing */
+  /* What we print goes to the plugin through a pipe : don't hold it back */
+  setvbuf(stdout,NULL,_IONBF,0);
 
-  /* Try to renice ourselves, then immediately drop root privileges. If this
-     fails, it's not an error as the user would only install the frontend
-     binary suid root to allow it to renice itself, to cure "scratchy" sound
-     with low-end soundcards. If the user is happy with I/O performances
-     without renicing, so much the better. */
-  if(normal_priority!=-99)
-    setpriority(PRIO_PROCESS,0,-20);
-  setreuid(getuid(),getuid());
-  setregid(getgid(),getgid());
+  /* Try to get a better priority for the I/O process, drop privileges */
+  cwirc_priority_boost();
 
-  /* We need one argument only, and it needs to be the shared memory id */
-  if(argc!=2 || (shmid=strtol(argv[1],NULL,0))==0)
+  /* We need one argument only, and it needs to be the shared memory id
+     (which can be 0 with System V IPC) */
+  if(argc==2)
+    shmid=strtol(argv[1],&end,0);
+  if(argc!=2 || end==argv[1] || *end)
   {
-    printf("Error: %s is a frontend for the CWirc X-Chat plugin.\n",argv[0]);
+    printf("Error: %s is a frontend for the CWirc HexChat plugin.\n",argv[0]);
     printf("       It cannot be used as a standalone application.\n");
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -84,7 +66,7 @@ int main(int argc,char *argv[])
 	==(struct cwirc_shm_block *)-1)
   {
     printf("CWirc (frontend) : error : can't attach to the shared memory.\n");
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -92,7 +74,7 @@ int main(int argc,char *argv[])
   if(strncmp(sharedmem->version,VERSION,strlen(VERSION)))
   {
     printf("CWirc (frontend) : error : plugin/frontend version mismatch.\n");
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -107,11 +89,11 @@ int main(int argc,char *argv[])
   sharedmem->sidetone_mode=0;
 
   /* Read/check the config file */
-  if((errmsg=cwirc_parse_rcfile(RCFILE))!=NULL)
+  if((errmsg=cwirc_parse_rcfile(cwirc_rcfile_path()))!=NULL)
   {
-    printf("CWirc : error : %s",errmsg);
+    printf("CWirc : error : %s\n",errmsg);
     cwirc_shm_detach(sharedmem);
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -122,9 +104,9 @@ int main(int argc,char *argv[])
   while((i=rand())==shmid);
   if((ext_shmid=cwirc_shm_alloc(i,sizeof(struct cwirc_extension_api)))==-1)
   {
-    printf("CWirc : error : can't create shared memory for the extension API");
+    printf("CWirc : error : can't create shared memory for the extension API\n");
     cwirc_shm_detach(sharedmem);
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -136,7 +118,7 @@ int main(int argc,char *argv[])
     		"shared memory\n");
     cwirc_shm_free(ext_shmid);
     cwirc_shm_detach(sharedmem);
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -150,7 +132,7 @@ int main(int argc,char *argv[])
     cwirc_shm_detach(ext_sharedmem);
     cwirc_shm_free(ext_shmid);
     cwirc_shm_detach(sharedmem);
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
@@ -164,7 +146,7 @@ int main(int argc,char *argv[])
       cwirc_shm_detach(ext_sharedmem);
       cwirc_shm_free(ext_shmid);
       cwirc_shm_detach(sharedmem);
-      usleep(250000);
+      cwirc_sleep_ms(250);
       return(-1);
     }
 
@@ -174,32 +156,24 @@ int main(int argc,char *argv[])
   ext_sharedmem->in_key=0;
   ext_sharedmem->pid=-1;
 
-  /* Make sure we catch all signals other than SIGCHLD to exit cleanly */
-  for(i=0;caught_sigs_not_sigchld[i]!=-1;i++)
-    signal(caught_sigs_not_sigchld[i],&clean_exit_hdlr);
-
-  /* Make sure we catch the I/O process' death (but not its stopping) */
-  sigact.sa_handler=sigchld_hdlr;
-  sigemptyset(&sigact.sa_mask);
-  sigact.sa_flags=SA_NOCLDSTOP;
-  sigaction(SIGCHLD,&sigact,NULL);
+  /* Make sure we catch termination signals to exit cleanly */
+  cwirc_catch_exit_signals(clean_exit_hdlr);
 
   /* Spawn the I/O process */
-  if((io_process_pid=cwirc_spawn_io_process(shmid,ext_shmid))==-1)
+  if(cwirc_spawn_io_process(shmid,ext_shmid)==-1)
   {
     printf("CWirc : error : can't spawn I/O process.\n");
     cwirc_sem_destroy(ext_sharedmem->semid);
     cwirc_shm_detach(ext_sharedmem);
     cwirc_shm_free(ext_shmid);
     cwirc_shm_detach(sharedmem);
-    usleep(250000);
+    cwirc_sleep_ms(250);
     return(-1);
   }
 
   /* The I/O process is running, possibly with nicer priority. The user
      interface doesn't need that however, so renice ourselves down now. */
-  if(normal_priority!=-99)
-    setpriority(PRIO_PROCESS,0,normal_priority);
+  cwirc_priority_restore();
 
   printf("CWirc enabled!\n");
   fflush(stdout);
@@ -207,21 +181,12 @@ int main(int argc,char *argv[])
   /* Run the user interface */
   cwirc_ui(ext_shmid);
 
-  /* If an extension program is running, kill it */
-  if(ext_sharedmem->pid!=-1)
-  {
-    /* Try nicely at first */
-    kill(ext_sharedmem->pid,SIGHUP);
-    sleep(1);
+  /* If an extension program is running, stop it */
+  cwirc_stop_extension();
 
-    /* If the process still isn't dead and reaped by now, be a little more
-       persuasive */
-    if(ext_sharedmem->pid!=-1)
-    {
-      kill(ext_sharedmem->pid,SIGKILL);
-      sleep(1);
-    }
-  }
+  /* Wait for the I/O process to finish */
+  sharedmem->stop_frontend=1;
+  cwirc_wait_io_process();
 
   /* Clean things up */
   cwirc_sem_destroy(ext_sharedmem->semid);
@@ -234,27 +199,14 @@ int main(int argc,char *argv[])
 
 
 
-/* SIGCHLD signal handler */
-static void sigchld_hdlr(int nothing)
+/* Called regularly by the user interface : notice when the I/O process or
+   the extension program have exited */
+void cwirc_frontend_poll(void)
 {
-  int saved_errno=errno;
-
-  /* Reap only our own children, without blocking. Never wait() for any child :
-     modern GTK/gdk-pixbuf (glycin) spawns image loader processes from its
-     own threads and waits for them itself. Reaping those here steals their
-     exit status, and a blocking wait() in this handler can hang whichever
-     thread the signal landed on, freezing the GUI with a blank window. */
-  if(io_process_pid>0 && waitpid(io_process_pid,NULL,WNOHANG)==io_process_pid)
-  {
-    io_process_pid=-1;
+  if(cwirc_io_process_done())
     sharedmem->stop_frontend=1;	/* I/O process died : terminate frontend */
-  }
 
-  if(ext_sharedmem->pid>0 &&
-	waitpid(ext_sharedmem->pid,NULL,WNOHANG)==ext_sharedmem->pid)
-    ext_sharedmem->pid=-1;	/* Extension process died */
-
-  errno=saved_errno;
+  cwirc_extension_poll();
 }
 
 

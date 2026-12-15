@@ -6,3 +6,5 @@
 
 /* Prototypes */
 int cwirc_spawn_io_process(int shmid,int ext_shmid);
+int cwirc_io_process_done(void);
+void cwirc_wait_io_process(void);

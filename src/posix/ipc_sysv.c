@@ -1,7 +1,7 @@
 /* CWirc - X-Chat plugin for sending and receiving raw morse code over IRC
    (c) Pierre-Philippe Coupard - 18/06/2003
 
-   IPC routines
+   IPC routines : System V semaphores and shared memory (POSIX)
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details

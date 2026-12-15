@@ -3,8 +3,9 @@
 
    CWirc lists every executable in its extensions directory as a button on the
    "Extensions" area of its main tab. Clicking this one starts sending; clicking
-   it again stops it. What gets sent is set in ~/.config/cwirc/practice.conf,
-   which is created with commented defaults the first time it runs.
+   it again stops it. What gets sent is set in practice.conf, in
+   ~/.config/cwirc (Linux) or %APPDATA%\CWirc (Windows), which is created with
+   commented defaults the first time it runs.
 
    In sidetone mode (click the S-meter) you are the only one who hears it,
    which is handy for solo copying practice. In normal mode it goes out on the
@@ -25,14 +26,16 @@
 #include <time.h>
 #include <errno.h>
 #include <signal.h>
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
-#include <dirent.h>
-#include <sys/stat.h>
-#include <sys/types.h>
+#endif
 
-#include "../types.h"
-#include "../extension.h"
-#include "../ipc.h"
+#include "types.h"
+#include "extension.h"
+#include "ipc.h"
+#include "platform.h"
 
 #define SAMPLE_RATE	44100
 #define MAX_TEXT	(1024*1024)
@@ -242,27 +245,26 @@ static char *read_file(const char *path)
 static char *pick_text_file(const char *path)
 {
   static char chosen[2048];
-  struct stat st;
-  struct dirent *de;
-  DIR *d;
+  const char *name;
+  cwirc_dir *d;
   int n=0;
 
-  if(stat(path,&st)==-1 || !S_ISDIR(st.st_mode))
+  if(!cwirc_is_dir(path))
     return((char *)path);
-  if((d=opendir(path))==NULL)
+  if((d=cwirc_dir_open(path))==NULL)
     return(NULL);
   chosen[0]=0;
-  while((de=readdir(d))!=NULL)
+  while((name=cwirc_dir_next(d))!=NULL)
   {
     char full[2048];
 
-    if(de->d_name[0]=='.')
+    if(name[0]=='.')
       continue;
-    snprintf(full,sizeof(full),"%s/%s",path,de->d_name);
-    if(stat(full,&st)==0 && S_ISREG(st.st_mode) && rand()%(++n)==0)
+    snprintf(full,sizeof(full),"%s%c%s",path,CWIRC_PATH_SEP,name);
+    if(cwirc_is_file(full) && rand()%(++n)==0)
       strcpy(chosen,full);	/* Reservoir sampling : uniform pick */
   }
-  closedir(d);
+  cwirc_dir_close(d);
   return(chosen[0]?chosen:NULL);
 }
 
@@ -423,7 +425,11 @@ static const char default_conf[]=
 "\n"
 "# Text file for text/words modes. If this is a directory, a random file in\n"
 "# it is used each time. ~ means your home directory.\n"
+#ifdef _WIN32
+"file=~/AppData/Roaming/CWirc/texts\n"
+#else
 "file=~/.config/cwirc/texts\n"
+#endif
 "# text mode : how many words to send, starting at a random paragraph.\n"
 "# 0 = send the whole file.\n"
 "block_words=50\n"
@@ -455,41 +461,32 @@ static const char sample_text[]=
 
 static void expand_home(char *dst,const char *src,size_t size)
 {
-  const char *home=getenv("HOME");
-
-  if(src[0]=='~' && (src[1]=='/' || !src[1]) && home)
-    snprintf(dst,size,"%s%s",home,src+1);
-  else
-    snprintf(dst,size,"%s",src);
+  cwirc_expand_path(dst,size,src);
 }
 
 static void load_config(FILE *log)
 {
   char dir[1024],path[1100],line[1200],*eq,*v,*e;
-  const char *home=getenv("HOME");
   FILE *f;
 
-  if(!home)
+  if(cwirc_user_dir(dir,sizeof(dir)))
     return;
-  snprintf(dir,sizeof(dir),"%s/.config/cwirc",home);
-  snprintf(path,sizeof(path),"%s/practice.conf",dir);
+  snprintf(path,sizeof(path),"%s%cpractice.conf",dir,CWIRC_PATH_SEP);
 
   if((f=fopen(path,"r"))==NULL)
   {
     /* First run : create the config file and a sample text directory */
-    snprintf(line,sizeof(line),"%s/.config",home);
-    mkdir(line,0755);
-    mkdir(dir,0755);
     if((f=fopen(path,"w"))!=NULL)
     {
       fputs(default_conf,f);
       fclose(f);
       fprintf(log,"cw_practice : created %s\n",path);
     }
-    snprintf(line,sizeof(line),"%s/texts",dir);
-    if(mkdir(line,0755)==0)
+    snprintf(line,sizeof(line),"%s%ctexts",dir,CWIRC_PATH_SEP);
+    if(cwirc_mkdir(line)==0)
     {
-      snprintf(line,sizeof(line),"%s/texts/sample.txt",dir);
+      snprintf(line,sizeof(line),"%s%ctexts%csample.txt",dir,CWIRC_PATH_SEP,
+	CWIRC_PATH_SEP);
       if((f=fopen(line,"w"))!=NULL)
       {
         fputs(sample_text,f);
@@ -536,13 +533,12 @@ static void load_config(FILE *log)
 /* Save what was sent so you can check your copy */
 static void save_answer(const char *text)
 {
-  char path[1100];
-  const char *home=getenv("HOME");
+  char dir[1024],path[1100];
   FILE *f;
 
-  if(!home)
+  if(cwirc_user_dir(dir,sizeof(dir)))
     return;
-  snprintf(path,sizeof(path),"%s/.config/cwirc/practice-last.txt",home);
+  snprintf(path,sizeof(path),"%s%cpractice-last.txt",dir,CWIRC_PATH_SEP);
   if((f=fopen(path,"w"))!=NULL)
   {
     fprintf(f,"%s\n",text);
@@ -562,12 +558,18 @@ static void stop_hdlr(int sig)
 
 int main(int argc,char *argv[])
 {
-  int print_only=0,shmid=0;
+  int print_only=0,shmid=-1;
+  char *end;
   char *body=NULL;
   FILE *log=stderr;
 
   if(argc==3 && !strcmp(argv[1],"--cwirc"))
-    shmid=strtol(argv[2],NULL,0);
+  {
+    /* The shared memory id (0 is valid with System V IPC) */
+    shmid=strtol(argv[2],&end,0);
+    if(end==argv[2] || *end)
+      shmid=-1;
+  }
   else if(argc==2 && !strcmp(argv[1],"--print"))
     print_only=1;
   else
@@ -577,7 +579,7 @@ int main(int argc,char *argv[])
     return(1);
   }
 
-  srand(time(NULL)^getpid());
+  srand(time(NULL)^cwirc_getpid());
   load_config(log);
   compute_timing();
 
@@ -606,7 +608,7 @@ int main(int argc,char *argv[])
     return(0);
   }
 
-  if(!shmid ||
+  if(shmid==-1 ||
 	(api=(struct cwirc_extension_api *)cwirc_shm_attach(shmid))==
 	(struct cwirc_extension_api *)-1)
   {
@@ -614,7 +616,9 @@ int main(int argc,char *argv[])
     fprintf(log,"cw_practice : cannot attach to CWirc's shared memory.\n");
     return(1);
   }
+#ifdef SIGHUP
   signal(SIGHUP,stop_hdlr);
+#endif
   signal(SIGTERM,stop_hdlr);
   signal(SIGINT,stop_hdlr);
 

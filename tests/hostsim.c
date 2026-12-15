@@ -1,0 +1,735 @@
+/* hostsim - a stand-in for HexChat, to test the CWirc plugin end to end
+   without IRC.
+
+   It loads the plugin the way HexChat does, then :
+     1. runs /CW and waits for the frontend to say "CWirc enabled!"
+        (plugin -> watchdog -> frontend -> pipe -> shared memory -> plugin)
+     2. --send TEXT (Windows) : keys TEXT in morse with mouse clicks on the
+        control panel's key, and captures the frames the plugin sends as
+        "MSG <channel> <frame>" commands
+     3. --rx FILE / --loopback : feeds frames back in as channel messages from
+        another nick, and (Windows) reads what the panel's decoder shows
+     4. runs /CW again and waits for "CWirc disabled!"
+
+   Usage :
+     cwirc_hostsim <plugin> [--send TEXT] [--wpm N] [--rx FILE] [--loopback]
+                   [--expect TEXT]
+
+   Exit status 0 when every check passed.
+
+   This program is distributed under the terms of the GNU General Public License
+   See the COPYING file for details
+*/
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <ctype.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+#else
+#include <dlfcn.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
+#include "hexchat-plugin.h"
+
+/* We are the host : implement the functions the Windows macros point to */
+#undef hexchat_hook_command
+#undef hexchat_hook_print
+#undef hexchat_hook_timer
+#undef hexchat_unhook
+#undef hexchat_print
+#undef hexchat_printf
+#undef hexchat_command
+#undef hexchat_commandf
+#undef hexchat_find_context
+#undef hexchat_get_context
+#undef hexchat_set_context
+#undef hexchat_get_info
+#undef hexchat_list_get
+#undef hexchat_list_next
+#undef hexchat_list_str
+#undef hexchat_list_int
+#undef hexchat_list_free
+
+
+
+#define MAX_HOOKS	32
+#define MAX_FRAMES	256
+#define LOG_SIZE	65536
+
+enum { HOOK_COMMAND, HOOK_PRINT, HOOK_TIMER };
+
+struct _hexchat_hook
+{
+  int used;
+  int type;
+  char name[64];
+  void *cb;
+  void *userdata;
+};
+
+static struct _hexchat_hook hooks[MAX_HOOKS];
+static struct _hexchat_plugin plugin;
+static char logbuf[LOG_SIZE];
+static char *frames[MAX_FRAMES];
+static int nb_frames;
+static int failures;
+static const char *channel="#cwtest";
+
+
+
+/* ---- Time ---- */
+static double now_ms(void)
+{
+#ifdef _WIN32
+  static LARGE_INTEGER freq;
+  LARGE_INTEGER c;
+
+  if(!freq.QuadPart)
+    QueryPerformanceFrequency(&freq);
+  QueryPerformanceCounter(&c);
+  return((double)c.QuadPart*1000.0/(double)freq.QuadPart);
+#else
+  struct timespec ts;
+
+  clock_gettime(CLOCK_MONOTONIC,&ts);
+  return(ts.tv_sec*1000.0+ts.tv_nsec/1e6);
+#endif
+}
+
+
+
+static void sleep_ms(int ms)
+{
+#ifdef _WIN32
+  Sleep(ms);
+#else
+  usleep(ms*1000);
+#endif
+}
+
+
+
+static void check(int ok,const char *what)
+{
+  printf("%s : %s\n",ok?"PASS":"FAIL",what);
+  fflush(stdout);
+  if(!ok)
+    failures++;
+}
+
+
+
+/* ---- The HexChat API, as much as CWirc uses ---- */
+static hexchat_hook *add_hook(int type,const char *name,void *cb,void *ud)
+{
+  int i;
+
+  for(i=0;i<MAX_HOOKS;i++)
+    if(!hooks[i].used)
+    {
+      hooks[i].used=1;
+      hooks[i].type=type;
+      snprintf(hooks[i].name,sizeof(hooks[i].name),"%s",name?name:"");
+      hooks[i].cb=cb;
+      hooks[i].userdata=ud;
+      return(&hooks[i]);
+    }
+  fprintf(stderr,"hostsim : out of hooks\n");
+  exit(2);
+}
+
+hexchat_hook *hexchat_hook_command(hexchat_plugin *ph,const char *name,
+	int pri,int (*callb)(char *word[],char *word_eol[],void *user_data),
+	const char *help_text,void *userdata)
+{
+  return(add_hook(HOOK_COMMAND,name,(void *)callb,userdata));
+}
+
+hexchat_hook *hexchat_hook_print(hexchat_plugin *ph,const char *name,int pri,
+	int (*callb)(char *word[],void *user_data),void *userdata)
+{
+  return(add_hook(HOOK_PRINT,name,(void *)callb,userdata));
+}
+
+hexchat_hook *hexchat_hook_timer(hexchat_plugin *ph,int timeout,
+	int (*callb)(void *user_data),void *userdata)
+{
+  return(add_hook(HOOK_TIMER,"timer",(void *)callb,userdata));
+}
+
+void *hexchat_unhook(hexchat_plugin *ph,hexchat_hook *hook)
+{
+  if(hook==NULL)
+    return(NULL);
+  hook->used=0;
+  return(hook->userdata);
+}
+
+void hexchat_print(hexchat_plugin *ph,const char *text)
+{
+  printf("[hexchat] %s%s",text,text[0] && text[strlen(text)-1]=='\n'?"":"\n");
+  fflush(stdout);
+  if(strlen(logbuf)+strlen(text)+2<LOG_SIZE)
+  {
+    strcat(logbuf,text);
+    strcat(logbuf,"\n");
+  }
+}
+
+void hexchat_printf(hexchat_plugin *ph,const char *format,...)
+{
+  char buf[2048];
+  va_list ap;
+
+  va_start(ap,format);
+  vsnprintf(buf,sizeof(buf),format,ap);
+  va_end(ap);
+  hexchat_print(ph,buf);
+}
+
+void hexchat_command(hexchat_plugin *ph,const char *command)
+{
+  char prefix[128];
+
+  printf("[command] %s\n",command);
+  fflush(stdout);
+
+  /* "MSG #channel <frame>" : a frame going out */
+  snprintf(prefix,sizeof(prefix),"MSG %s ",channel);
+  if(!strncmp(command,prefix,strlen(prefix)) && nb_frames<MAX_FRAMES)
+    frames[nb_frames++]=strdup(command+strlen(prefix));
+}
+
+void hexchat_commandf(hexchat_plugin *ph,const char *format,...)
+{
+  char buf[4096];
+  va_list ap;
+
+  va_start(ap,format);
+  vsnprintf(buf,sizeof(buf),format,ap);
+  va_end(ap);
+  hexchat_command(ph,buf);
+}
+
+hexchat_context *hexchat_find_context(hexchat_plugin *ph,const char *servname,
+	const char *channel)
+{
+  return((hexchat_context *)&plugin);
+}
+
+hexchat_context *hexchat_get_context(hexchat_plugin *ph)
+{
+  return((hexchat_context *)&plugin);
+}
+
+int hexchat_set_context(hexchat_plugin *ph,hexchat_context *ctx)
+{
+  return(1);
+}
+
+const char *hexchat_get_info(hexchat_plugin *ph,const char *id)
+{
+  if(!strcmp(id,"channel"))
+    return(channel);
+  if(!strcmp(id,"server"))
+    return("irc.test");
+  if(!strcmp(id,"nick"))
+    return("me");
+  return(NULL);
+}
+
+hexchat_list *hexchat_list_get(hexchat_plugin *ph,const char *name)
+{
+  return(NULL);
+}
+
+int hexchat_list_next(hexchat_plugin *ph,hexchat_list *xlist)
+{
+  return(0);
+}
+
+const char *hexchat_list_str(hexchat_plugin *ph,hexchat_list *xlist,
+	const char *name)
+{
+  return("");
+}
+
+int hexchat_list_int(hexchat_plugin *ph,hexchat_list *xlist,const char *name)
+{
+  return(0);
+}
+
+void hexchat_list_free(hexchat_plugin *ph,hexchat_list *xlist)
+{
+}
+
+
+
+/* ---- Driving the plugin ---- */
+
+/* Call every timer hook (HexChat calls CWirc's every 10ms) */
+static void pump(void)
+{
+  int i;
+
+  for(i=0;i<MAX_HOOKS;i++)
+    if(hooks[i].used && hooks[i].type==HOOK_TIMER)
+      ((int (*)(void *))hooks[i].cb)(hooks[i].userdata);
+}
+
+/* Pump for ms milliseconds, or until text shows up in the log */
+static int pump_until(const char *text,int ms)
+{
+  double end=now_ms()+ms;
+
+  while(now_ms()<end)
+  {
+    pump();
+    if(text!=NULL && strstr(logbuf,text))
+      return(1);
+    sleep_ms(10);
+  }
+  return(text==NULL);
+}
+
+static int run_command(const char *name)
+{
+  static char *word[32],*word_eol[32];
+  static char empty[]="";
+  char cmd[64];
+  int i;
+
+  snprintf(cmd,sizeof(cmd),"%s",name);
+  for(i=0;i<32;i++)
+    word[i]=word_eol[i]=empty;
+  word[1]=word_eol[1]=cmd;
+  for(i=0;i<MAX_HOOKS;i++)
+    if(hooks[i].used && hooks[i].type==HOOK_COMMAND &&
+	!strcmp(hooks[i].name,name))
+      return(((int (*)(char **,char **,void *))hooks[i].cb)(word,word_eol,
+	hooks[i].userdata));
+  return(-1);
+}
+
+/* A channel message from another nick */
+static void receive(const char *nick,const char *text)
+{
+  static char *word[32];
+  static char empty[]="";
+  char n[64],t[4096];
+  int i;
+
+  snprintf(n,sizeof(n),"%s",nick);
+  snprintf(t,sizeof(t),"%s",text);
+  for(i=0;i<32;i++)
+    word[i]=empty;
+  word[1]=n;
+  word[2]=t;
+  for(i=0;i<MAX_HOOKS;i++)
+    if(hooks[i].used && hooks[i].type==HOOK_PRINT &&
+	!strcmp(hooks[i].name,"Channel Message"))
+      ((int (*)(char **,void *))hooks[i].cb)(word,hooks[i].userdata);
+}
+
+
+
+#ifdef _WIN32
+/* ---- Clicking on the Windows control panel ---- */
+static HWND panel,key_wdg,decoder_wdg,reset_wdg,ext_wdg;
+static const char *extension=NULL;
+
+static BOOL CALLBACK find_controls(HWND hwnd,LPARAM lp)
+{
+  wchar_t cls[64],text[64];
+
+  GetClassNameW(hwnd,cls,64);
+  if(!wcscmp(cls,L"CWircKey"))
+    key_wdg=hwnd;
+  else if(!_wcsicmp(cls,L"Edit") &&
+	(GetWindowLongW(hwnd,GWL_STYLE) & ES_READONLY))
+    decoder_wdg=hwnd;
+  else if(!_wcsicmp(cls,L"Button"))
+  {
+    GetWindowTextW(hwnd,text,64);
+    if(wcsstr(text,L"WPM"))
+      reset_wdg=hwnd;
+    if(extension!=NULL)
+    {
+      wchar_t wext[64];
+
+      MultiByteToWideChar(CP_UTF8,0,extension,-1,wext,64);
+      if(!wcscmp(text,wext))
+        ext_wdg=hwnd;
+    }
+  }
+  return(TRUE);
+}
+
+static int find_panel(void)
+{
+  double end=now_ms()+5000;
+
+  while(now_ms()<end)
+  {
+    pump();
+    if((panel=FindWindowW(L"CWircPanel",NULL))!=NULL)
+    {
+      EnumChildWindows(panel,find_controls,0);
+      if(key_wdg!=NULL && decoder_wdg!=NULL && reset_wdg!=NULL &&
+	(extension==NULL || ext_wdg!=NULL))
+        return(1);
+    }
+    sleep_ms(10);
+  }
+  printf("panel %p key %p decoder %p reset %p extension %p\n",(void *)panel,
+	(void *)key_wdg,(void *)decoder_wdg,(void *)reset_wdg,(void *)ext_wdg);
+  return(0);
+}
+
+/* Report (and close) any "CWirc error" message box */
+static BOOL CALLBACK find_popup_text(HWND hwnd,LPARAM lp)
+{
+  wchar_t cls[64],text[512];
+  char utf8[1024];
+
+  GetClassNameW(hwnd,cls,64);
+  if(!_wcsicmp(cls,L"Static"))
+  {
+    GetWindowTextW(hwnd,text,512);
+    if(text[0])
+    {
+      WideCharToMultiByte(CP_UTF8,0,text,-1,utf8,sizeof(utf8),NULL,NULL);
+      printf("error popup : %s\n",utf8);
+      *(int *)lp=1;
+    }
+  }
+  return(TRUE);
+}
+
+static int error_popups(void)
+{
+  HWND box;
+  int found=0;
+
+  while((box=FindWindowW(L"#32770",L"CWirc error"))!=NULL)
+  {
+    EnumChildWindows(box,find_popup_text,(LPARAM)&found);
+    SendMessageTimeoutW(box,WM_CLOSE,0,0,SMTO_BLOCK,2000,NULL);
+    found=found?found:1;
+    pump_until(NULL,200);
+  }
+  return(found);
+}
+
+static void decoder_text(char *dst,int size)
+{
+  wchar_t buf[512];
+
+  buf[0]=0;
+  SendMessageTimeoutW(decoder_wdg,WM_GETTEXT,512,(LPARAM)buf,SMTO_BLOCK,2000,
+	NULL);
+  WideCharToMultiByte(CP_UTF8,0,buf,-1,dst,size,NULL,NULL);
+}
+
+static void reset_decoder(void)
+{
+  PostMessageW(reset_wdg,BM_CLICK,0,0);
+  pump_until(NULL,300);
+}
+
+/* Hold the (straight) key down or up for ms, while pumping */
+static void key(int down,double ms)
+{
+  double end;
+
+  PostMessageW(key_wdg,down?WM_LBUTTONDOWN:WM_LBUTTONUP,down?MK_LBUTTON:0,
+	MAKELPARAM(10,10));
+  end=now_ms()+ms;
+  while(now_ms()<end-2)
+  {
+    pump();
+    sleep_ms(1);
+  }
+  while(now_ms()<end);
+}
+
+static const char *morse(char c)
+{
+  static const char *letters[]={".-","-...","-.-.","-..",".","..-.","--.",
+	"....","..",".---","-.-",".-..","--","-.","---",".--.","--.-",".-.",
+	"...","-","..-","...-",".--","-..-","-.--","--.."};
+  static const char *digits[]={"-----",".----","..---","...--","....-",
+	".....","-....","--...","---..","----."};
+
+  c=toupper((unsigned char)c);
+  if(c>='A' && c<='Z')
+    return(letters[c-'A']);
+  if(c>='0' && c<='9')
+    return(digits[c-'0']);
+  return(NULL);
+}
+
+static void send_text(const char *text,double wpm)
+{
+  double dit=1200.0/wpm;
+  const char *code;
+
+  for(;*text;text++)
+  {
+    if(*text==' ')
+    {
+      key(0,dit*4);		/* 3 already after the last character */
+      continue;
+    }
+    if((code=morse(*text))==NULL)
+      continue;
+    for(;*code;code++)
+    {
+      key(1,*code=='.'?dit:dit*3);
+      key(0,dit);
+    }
+    key(0,dit*2);
+  }
+}
+#endif
+
+
+
+/* Squeeze spaces, for comparing decoded text */
+static void squeeze(char *s)
+{
+  char *d=s;
+
+  for(;*s;s++)
+    if(*s!=' ')
+      *d++=toupper((unsigned char)*s);
+  *d=0;
+}
+
+
+
+int main(int argc,char *argv[])
+{
+  int (*init)(hexchat_plugin *,char **,char **,char **,char *);
+  int (*deinit)(void);
+  char *name,*desc,*version;
+  const char *send=NULL,*rxfile=NULL,*expect=NULL;
+  double wpm=15;
+  int loopback=0;
+  int i;
+#ifdef _WIN32
+  HMODULE lib;
+  char text[512];
+#else
+  void *lib;
+#endif
+
+  setvbuf(stdout,NULL,_IONBF,0);
+  if(argc<2)
+  {
+    fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
+	"[--loopback] [--expect TEXT]\n",argv[0]);
+    return(2);
+  }
+  for(i=2;i<argc;i++)
+  {
+    if(!strcmp(argv[i],"--send") && i+1<argc) send=argv[++i];
+    else if(!strcmp(argv[i],"--wpm") && i+1<argc) wpm=atof(argv[++i]);
+    else if(!strcmp(argv[i],"--rx") && i+1<argc) rxfile=argv[++i];
+    else if(!strcmp(argv[i],"--expect") && i+1<argc) expect=argv[++i];
+    else if(!strcmp(argv[i],"--loopback")) loopback=1;
+#ifdef _WIN32
+    else if(!strcmp(argv[i],"--extension") && i+1<argc) extension=argv[++i];
+#endif
+    else
+    {
+      fprintf(stderr,"unknown option %s\n",argv[i]);
+      return(2);
+    }
+  }
+
+  /* Load the plugin */
+#ifdef _WIN32
+  timeBeginPeriod(1);
+  if((lib=LoadLibraryA(argv[1]))==NULL)
+  {
+    fprintf(stderr,"cannot load %s (error %lu)\n",argv[1],GetLastError());
+    return(2);
+  }
+  init=(void *)GetProcAddress(lib,"hexchat_plugin_init");
+  deinit=(void *)GetProcAddress(lib,"hexchat_plugin_deinit");
+#else
+  if((lib=dlopen(argv[1],RTLD_NOW))==NULL)
+  {
+    fprintf(stderr,"cannot load %s : %s\n",argv[1],dlerror());
+    return(2);
+  }
+  init=(int (*)(hexchat_plugin *,char **,char **,char **,char *))
+	dlsym(lib,"hexchat_plugin_init");
+  deinit=(int (*)(void))dlsym(lib,"hexchat_plugin_deinit");
+#endif
+  check(init!=NULL && deinit!=NULL,"plugin exports its entry points");
+  if(init==NULL || deinit==NULL)
+    return(1);
+
+  /* On Windows, the plugin calls the API through the handle */
+  plugin.hexchat_hook_command=hexchat_hook_command;
+  plugin.hexchat_hook_print=hexchat_hook_print;
+  plugin.hexchat_hook_timer=hexchat_hook_timer;
+  plugin.hexchat_unhook=hexchat_unhook;
+  plugin.hexchat_print=hexchat_print;
+  plugin.hexchat_printf=hexchat_printf;
+  plugin.hexchat_command=hexchat_command;
+  plugin.hexchat_commandf=hexchat_commandf;
+  plugin.hexchat_find_context=hexchat_find_context;
+  plugin.hexchat_get_context=hexchat_get_context;
+  plugin.hexchat_set_context=hexchat_set_context;
+  plugin.hexchat_get_info=hexchat_get_info;
+  plugin.hexchat_list_get=hexchat_list_get;
+  plugin.hexchat_list_next=hexchat_list_next;
+  plugin.hexchat_list_str=hexchat_list_str;
+  plugin.hexchat_list_int=hexchat_list_int;
+  plugin.hexchat_list_free=hexchat_list_free;
+
+  check(init(&plugin,&name,&desc,&version,NULL)==1 &&
+	strstr(logbuf,"CWirc loaded"),"plugin initializes");
+
+  /* 1. Start the frontend */
+  run_command("CW");
+  check(pump_until("CWirc enabled!",15000),
+	"/CW starts the frontend, which reports back through the plugin");
+  if(strstr(logbuf,"error"))
+    check(0,"no errors reported");
+
+#ifdef _WIN32
+  check(find_panel(),"control panel window is up");
+  pump_until(NULL,1000);
+  check(!error_popups(),"no error popup from the I/O thread");
+
+  /* 2. Key some morse */
+  if(send!=NULL && key_wdg!=NULL)
+  {
+    reset_decoder();
+    printf("keying \"%s\" at %.0f WPM ...\n",send,wpm);
+    send_text(send,wpm);
+    pump_until(NULL,500);
+    decoder_text(text,sizeof(text));
+    printf("local decoder : \"%s\"\n",text);
+    if(expect!=NULL)
+    {
+      char a[512],b[512];
+
+      snprintf(a,sizeof(a),"%s",text);
+      snprintf(b,sizeof(b),"%s",expect);
+      squeeze(a);
+      squeeze(b);
+      check(strstr(a,b)!=NULL,"local keying decodes as expected");
+    }
+
+    /* Frames go out every 2s : wait for the last one */
+    pump_until(NULL,3000);
+    check(nb_frames>0,"keying sends CW frames to the channel");
+    for(i=0;i<nb_frames;i++)
+      printf("TX %s\n",frames[i]);
+  }
+#endif
+
+#ifdef _WIN32
+  /* 2b. Run an extension program for a while, then stop it */
+  if(extension!=NULL)
+  {
+    int before=nb_frames;
+
+    check(ext_wdg!=NULL,"extension button is there");
+    if(ext_wdg!=NULL)
+    {
+      PostMessageW(ext_wdg,BM_CLICK,0,0);
+      printf("running %s for 12s ...\n",extension);
+      pump_until(NULL,12000);
+      check(nb_frames>before,"the extension keys CWirc (frames sent)");
+      for(i=before;i<nb_frames;i++)
+        printf("EXT %s\n",frames[i]);
+      PostMessageW(ext_wdg,BM_CLICK,0,0);	/* Clicking again stops it */
+      pump_until(NULL,3000);
+      before=nb_frames;
+      pump_until(NULL,3000);
+      check(nb_frames==before,"clicking again stops the extension");
+    }
+  }
+#endif
+
+  /* 3. Receive frames */
+  if(rxfile!=NULL || (loopback && nb_frames))
+  {
+    char *rx[MAX_FRAMES];
+    int nb_rx=0;
+
+    if(rxfile!=NULL)
+    {
+      FILE *f;
+      char line[4096];
+
+      if((f=fopen(rxfile,"r"))!=NULL)
+      {
+        while(fgets(line,sizeof(line),f) && nb_rx<MAX_FRAMES)
+        {
+          line[strcspn(line,"\r\n")]=0;
+          if(line[0])
+            rx[nb_rx++]=strdup(line);
+        }
+        fclose(f);
+      }
+    }
+    else
+      for(i=0;i<nb_frames;i++)
+        rx[nb_rx++]=frames[i];
+
+#ifdef _WIN32
+    reset_decoder();
+#endif
+    printf("receiving %d frames ...\n",nb_rx);
+    for(i=0;i<nb_rx;i++)
+    {
+      receive("other",rx[i]);
+      pump_until(NULL,i<nb_rx-1?2000:4000);
+    }
+    check(strstr(logbuf,"Receiving cw from other")!=NULL,
+	"incoming frames are recognized");
+#ifdef _WIN32
+    decoder_text(text,sizeof(text));
+    printf("received decoder : \"%s\"\n",text);
+    if(expect!=NULL)
+    {
+      char a[512],b[512];
+
+      snprintf(a,sizeof(a),"%s",text);
+      snprintf(b,sizeof(b),"%s",expect);
+      squeeze(a);
+      squeeze(b);
+      check(strstr(a,b)!=NULL,"received morse decodes as expected");
+    }
+#endif
+  }
+
+  /* 4. Stop */
+#ifdef _WIN32
+  check(!error_popups(),"no error popup at the end");
+#endif
+  run_command("CW");
+  check(pump_until("CWirc disabled!",15000),"/CW again stops the frontend");
+#ifdef _WIN32
+  check(FindWindowW(L"CWircPanel",NULL)==NULL,"control panel is gone");
+#endif
+  deinit();
+  check(strstr(logbuf,"CWirc unloaded")!=NULL,"plugin unloads");
+
+  printf("%s (%d failure%s)\n",failures?"FAILED":"ALL PASSED",failures,
+	failures==1?"":"s");
+  return(failures?1:0);
+}

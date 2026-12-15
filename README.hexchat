@@ -1,6 +1,8 @@
 CWirc 2.0.0 for HexChat and modern Linux
 ========================================
 
+(For Windows, see README.windows.)
+
 This is the CWirc 2.0.0 morse code plugin by Pierre-Philippe Coupard (F8EJF),
 updated to build and run on current Linux distributions. The original README
 still describes how to use it; this file only covers what changed.
@@ -40,6 +42,10 @@ For a system-wide install instead :
 
     sudo make install PREFIX=/usr/local \
          PLUGIN_INSTALL_DIRECTORY=/usr/lib/x86_64-linux-gnu/hexchat/plugins
+
+The sources are in src/ (portable code), src/posix/ (Linux/BSD) and
+src/win32/ (Windows). CMake works too (cmake -S . -B build), and also builds
+tests/hostsim.c, a stand-in for HexChat that loads the plugin and runs /CW.
 
 Note : the Flatpak or Snap builds of HexChat can't run the frontend (it's a
 separate program the plugin starts), so use the distribution's hexchat

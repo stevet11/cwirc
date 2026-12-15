@@ -1,5 +1,7 @@
-/* This program takes a mono / 16 bit WAV file on its standard input and
-   generate a C include file on its standard output containing all the samples.
+/* This program takes a mono / 16 bit WAV file on its standard input (or the
+   file named as second argument) and writes, on its standard output (or into
+   the file named as third argument),
+   a C include file containing all the samples.
    It does not do any error checking : if the format isn't exactly the one
    above, the resulting samples in the include file will be wrong. The name of
    the resulting resulting variable defined in the include file is passed as
@@ -24,9 +26,30 @@ int main(int argc,char *argv[])
   T_S16 sample;
   T_U8 *sptr;
   long sampleno=0;
+  FILE *in=stdin;
+  FILE *out=stdout;
   int i;
 
   sptr=(T_U8 *)&sample;
+
+  if(argc<2)
+  {
+    fprintf(stderr,"Usage: %s <variable name> [file.wav [file.h]]\n",argv[0]);
+    return(1);
+  }
+
+  /* Read the WAV file given as argument in binary mode (stdin is a text
+     stream on Windows) */
+  if(argc>2 && (in=fopen(argv[2],"rb"))==NULL)
+  {
+    perror(argv[2]);
+    return(1);
+  }
+  if(argc>3 && (out=fopen(argv[3],"w"))==NULL)
+  {
+    perror(argv[3]);
+    return(1);
+  }
 
   /* Do the endianness test */
   i=1;
@@ -35,15 +58,15 @@ int main(int argc,char *argv[])
 
   /* Read and ignore 44 bytes (the header) */
   for(i=0;i<44;i++)
-    getc(stdin);
+    getc(in);
 
-  printf("static const T_S16 %s[]={\n",argv[1]);
+  fprintf(out,"static const T_S16 %s[]={\n",argv[1]);
 
   /* Read and convert the samples */
-  while(!feof(stdin))
+  while(!feof(in))
   {
-    c1=getc(stdin);
-    c2=getc(stdin);
+    c1=getc(in);
+    c2=getc(in);
 
     if(little_endian)
     {
@@ -58,17 +81,17 @@ int main(int argc,char *argv[])
 
     if(sampleno>0)
     {
-      printf(",");
+      fprintf(out,",");
       if(sampleno%8==0)
-        printf("\n");
+        fprintf(out,"\n");
     }
 
-    printf("%d",sample);
+    fprintf(out,"%d",sample);
     sampleno++;
   }
-  printf("};\n\n");
+  fprintf(out,"};\n\n");
 
-  printf("static const long %s_nbsamples=%ld;\n",argv[1],sampleno);
+  fprintf(out,"static const long %s_nbsamples=%ld;\n",argv[1],sampleno);
 
   return(0);
 }

@@ -1,0 +1,81 @@
+CWirc for HexChat on Windows
+============================
+
+CWirc runs on 64-bit Windows 10 and 11 with the 64-bit HexChat (2.16.x).
+The plugin is built for x64 only, which is what current HexChat is.
+
+What's different from Linux
+---------------------------
+- The control panel is a native Windows window with the same tabs and
+  settings as the GTK one.
+- Sound goes through the Windows audio system. The "Sound device" setting
+  (I/O configuration tab) is "default" for the system's default output, or
+  pick a device from the list (a device number or part of its name works too).
+- A real key or sounder goes on a COM port : "COM1", "COM3" ... (USB serial
+  adapters included ; the list shows the ports Windows knows). The wiring is
+  the same as on Linux (see README and schematics/) : key contacts on
+  DSR/CTS, powered by DTR ; sounder driven by RTS.
+- Settings are kept in %APPDATA%\CWirc\cwircrc, and cw_practice's files in
+  %APPDATA%\CWirc (practice.conf, texts\, practice-last.txt).
+
+Installing
+----------
+Everything goes into HexChat's per-user addons folder,
+%APPDATA%\HexChat\addons :
+
+    addons\cwirc.dll                             the plugin (HexChat loads it)
+    addons\cwirc\cwirc_frontend.exe              the control panel
+    addons\cwirc\extensions\cw_practice.exe      the practice sender
+
+i.e. copy the contents of the "addons" folder of a build into
+%APPDATA%\HexChat\addons, then restart HexChat (or Window > Plugins and
+Scripts > Load, and pick cwirc.dll). The frontend must stay in the cwirc
+folder next to cwirc.dll : HexChat tries to load every DLL directly in
+addons, which is why it lives in a subfolder.
+
+No other runtime is needed : the programs are linked statically.
+
+Using it is the same as on Linux : join a channel, type /CW or click the
+CWirc button, and key with the mouse on the key picture (left button = dit
+paddle or straight key, right button = dah paddle).
+
+Building
+--------
+Needs Visual Studio 2022 (or its Build Tools) with the C++ workload, which
+includes CMake and Ninja. From an "x64 Native Tools Command Prompt" :
+
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build
+    cmake --install build --prefix dist
+
+dist\addons then holds the files to copy into %APPDATA%\HexChat\addons.
+
+Testing without IRC
+-------------------
+The build also makes build\cwirc_hostsim.exe, which loads the plugin the
+way HexChat does, opens the panel, keys morse on it with mouse clicks,
+captures the frames the plugin sends, plays them back in as if from another
+nick and checks what the decoder shows :
+
+    build\cwirc_hostsim.exe dist\addons\cwirc.dll --send "VVV CQ DE PARIS K" ^
+        --wpm 15 --loopback --expect "CQ DE PARIS K"
+    build\cwirc_hostsim.exe dist\addons\cwirc.dll --extension cw_practice
+
+It exits with status 0 when every check passed. (The decoder needs a few
+characters to lock onto the speed, hence the VVV.)
+
+How the port is organized
+-------------------------
+src/            portable code : plugin, frontend main, I/O loop, keyer,
+                decoder, frame encoding, settings file
+src/platform.h  OS services : processes, background tasks, paths, dirs
+src/iodev.h     sound output, serial port, periodic timer
+src/posix/      Linux/BSD : System V IPC, fork, ALSA, termios ioctls, GTK 2
+src/win32/      Windows : named shared memory and semaphores, threads,
+                CreateProcess, waveOut, COM ports, Win32 GUI
+
+On Linux the plugin forks a watchdog process that runs the frontend, and the
+frontend forks the I/O process. On Windows those are threads (a watchdog
+thread inside HexChat, an I/O thread inside the frontend), and the frontend
+and extensions are separate .exe programs as on Linux. All the parts still
+talk through the shared memory block, so the protocol is identical.

@@ -1,0 +1,6 @@
+/* Build settings. common.h is generated from common.h.in by the Makefile
+   (Linux/BSD) or CMake (all platforms). */
+#define VERSION "@VERSION@"
+#define FRONTEND "@FRONTEND@"
+#define FRONTEND_PATH "@FRONTEND_PATH@"
+#define EXTENSIONS_DIR "@EXTENSIONS_DIR@"

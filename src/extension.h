@@ -24,7 +24,12 @@
    - To provoke a key-down in CWirc, the extension sets in_key to 1. To
      provoke a key-up, the extension sets in_key to 0.
 
-   - The extension may be killed at any time with SIGHUP.
+   - The extension may be killed at any time (SIGHUP on POSIX,
+     TerminateProcess on Windows).
+
+   - Extension programs live in the extensions directory and are started as
+     "<program> --cwirc <shmid>". On Windows they're .exe files, and the
+     button shows the name without the .exe.
 */
 
 struct cwirc_extension_api
@@ -48,3 +53,5 @@ extern char cwirc_extensions[MAX_CWIRC_EXTENSIONS][FILENAME_MAX];
 /* Prototypes */
 void get_available_cwirc_extensions(void);
 char *exec_extension_program(char *fname,int ext_shmid);
+void cwirc_extension_poll(void);
+void cwirc_stop_extension(void);

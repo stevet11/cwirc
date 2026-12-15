@@ -16,8 +16,9 @@
 #include "rcfile.h"
 #include "cwirc.h"
 #include "grid.h"
-#include "io.h"
+#include "cwio.h"
 #include "cwdecoder.h"
+#include "platform.h"
 
 
 
@@ -26,6 +27,10 @@
 #define DEFAULT_CWINPUT				"mouse"
 #define DEFAULT_CWOUTPUT			"soundcard"
 #define DEFAULT_CWSOUND				"beeps"
+#ifdef _WIN32
+#define DEFAULT_SNDDEV				"default"	/* waveOut device */
+#define DEFAULT_SERIALDEV			"COM1"
+#endif
 #ifdef LINUX
 #define DEFAULT_SNDDEV				"default"	/* ALSA PCM name */
 #define DEFAULT_SERIALDEV			"/dev/ttyS0"
@@ -184,31 +189,19 @@ void restore_default_settings(void)
    NULL --> no error
    error message
 */
-char *cwirc_parse_rcfile(char *rcfile)
+char *cwirc_parse_rcfile(const char *rcfile)
 {
-  char filename[FILENAME_MAX];
-  char *homedir;
+  char filename[CWIRC_PATH_MAX];
   FILE *fd;
   char buf[LINE_MAX_SIZE];
   char *var,*val;
   char *strptr;
   int *intptr;
   int lineno;
-  int i,j;
+  int i;
   
-  strncpy(filename,rcfile,FILENAME_MAX);
-  filename[FILENAME_MAX-1]=0;
-
-  /* Expand tildas by the HOME variable */
-  homedir=getenv("HOME");
-  for(i=0;i<strlen(filename);i++)
-    if(filename[i]=='~')
-    {
-      for(j=strlen(filename);j>i;j--)
-        filename[j+strlen(homedir)-1]=filename[j];
-      for(j=0;j<strlen(homedir);j++)
-        filename[i+j]=homedir[j];
-    }
+  /* Expand a leading tilda to the home directory */
+  cwirc_expand_path(filename,sizeof(filename),rcfile);
 
   /* Restore the default values */
   restore_default_settings();
@@ -671,26 +664,14 @@ void load_internal_vars_from_rcfile_values(void)
 
 
 /* Save the internal parameters into a config file */
-char *cwirc_save_rcfile(char *rcfile)
+char *cwirc_save_rcfile(const char *rcfile)
 {
-  char filename[FILENAME_MAX];
-  char *homedir;
+  char filename[CWIRC_PATH_MAX];
   FILE *fd;
-  int i,j;
+  int i;
 
-  strncpy(filename,rcfile,FILENAME_MAX);
-  filename[FILENAME_MAX-1]=0;
-
-  /* Expand tildas by the HOME variable */
-  homedir=getenv("HOME");
-  for(i=0;i<strlen(filename);i++)
-    if(filename[i]=='~')
-    {
-      for(j=strlen(filename);j>i;j--)
-        filename[j+strlen(homedir)-1]=filename[j];
-      for(j=0;j<strlen(homedir);j++)
-        filename[i+j]=homedir[j];
-    }
+  /* Expand a leading tilda to the home directory */
+  cwirc_expand_path(filename,sizeof(filename),rcfile);
 
   /* Open the config file for writing */
   if((fd=fopen(filename,"w"))==NULL)

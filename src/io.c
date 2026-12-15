@@ -10,17 +10,9 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <sys/ioctl.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <errno.h>
-#include <alsa/asoundlib.h>
 
 #include "types.h"
-#include "io.h"
+#include "cwio.h"
 #include "cwirc.h"
 #include "keyer.h"
 #include "cwsound.h"
@@ -28,6 +20,8 @@
 #include "propagation.h"
 #include "extension.h"
 #include "ipc.h"
+#include "iodev.h"
+#include "platform.h"
 
 
 
@@ -41,7 +35,7 @@
 #define DSP_STEREO			1
 #define DSP_16BITS			1
 #define DSP_FRAG_SIZE  			8	/* bytes, in power of 2 */
-#define DSP_LATENCY_US			30000	/* ALSA buffer latency, in us */
+#define DSP_LATENCY_US			30000	/* Sound buffer latency, in us */
 #define BYTES_PER_FRAG			(1<<DSP_FRAG_SIZE)
 #define SAMPLES_PER_TICK		(BYTES_PER_FRAG /		\
 					((DSP_STEREO+1)*(DSP_16BITS+1)))
@@ -52,51 +46,75 @@
 
 
 /* Global variables */
-static snd_pcm_t *pcm=NULL;
-static int fdser=-1;
-static T_BOOL timer_running=0;
-static struct timespec timer_next;
-static char errmsg[FILENAME_MAX+32];
+static T_BOOL snd_open=0;
+static T_BOOL serial_open=0;
+static T_BOOL timer_open=0;
 static struct cwirc_extension_api *ext_sharedmem;
+static cwirc_task_t io_task=0;
+static int io_task_args[2];
 
 
 
 /* Prototypes */
 static int io_process(int shmid,int ext_shmid);
-char *open_snd_dev(char *snddev);
-char *open_serial_dev(char *serialdev);
-char *open_rtc_dev(void);
-void close_snd_dev(void);
-void close_serial_dev(void);
-void close_rtc_dev(void);
+static int io_task_main(void *arg);
+static char *open_snd_dev(char *snddev);
+static char *open_serial_dev(char *serialdev);
+static char *open_rtc_dev(void);
+static void close_snd_dev(void);
+static void close_serial_dev(void);
+static void close_rtc_dev(void);
 static T_BOOL read_straight_key_serial(void);
 static T_BOOL read_iambic_key_serial(double ticklen);
 static T_BOOL read_straight_key_mouse(void);
 static T_BOOL read_iambic_key_mouse(double ticklen);
 static int set_sounder_line(T_BOOL state);
-static int enable_rtc_interrupts(void);
 static int wait_next_tick(void);
 static void send_errmsg(char const *fmt,...);
 static void cleanup(void);
 
 
 
-/* Spawn the I/O process. */
+/* Spawn the I/O process (a thread on Windows). Return 0 or -1 */
 int cwirc_spawn_io_process(int shmid,int ext_shmid)
 {
-  int iopid=-1;			/* PID of the I/O process */
+  io_task_args[0]=shmid;
+  io_task_args[1]=ext_shmid;
+  return(cwirc_task_start(&io_task,io_task_main,io_task_args));
+}
 
-  switch(iopid=fork())
-  {
-  case -1:
-    return(-1);
-    break;
-  case 0:
-    _exit(io_process(shmid,ext_shmid));
-    break;
-  }
 
-  return(iopid);
+
+/* Return 1 if the I/O process has stopped */
+int cwirc_io_process_done(void)
+{
+  return(cwirc_task_done(&io_task));
+}
+
+
+
+/* Wait for the I/O process to stop */
+void cwirc_wait_io_process(void)
+{
+  cwirc_task_wait(&io_task);
+}
+
+
+
+static int io_task_main(void *arg)
+{
+  int *ids=(int *)arg;
+  int ret;
+
+  cwirc_io_task_init();
+  ret=io_process(ids[0],ids[1]);
+  cwirc_io_task_exit();
+
+  /* Whatever the reason, the frontend can't go on without us */
+  if(sharedmem!=NULL && sharedmem!=(struct cwirc_shm_block *)-1)
+    sharedmem->stop_frontend=1;
+
+  return(ret);
 }
 
 
@@ -179,7 +197,7 @@ static int io_process(int shmid,int ext_shmid)
         cwirc_sem_V(sharedmem->semid,SEM_ST);
       }
 
-      usleep(200000);
+      cwirc_sleep_ms(200);
       continue;
     }
 
@@ -208,14 +226,6 @@ static int io_process(int shmid,int ext_shmid)
       {
         send_errmsg("Error : %s\n",errormsg);
         cleanup();
-        process_in_error=1;
-        continue;
-      }
-      /* Enable the RTC periodic interrupt */
-      if(!sharedmem->do_snddev_output && enable_rtc_interrupts())
-      {
-        close_rtc_dev();
-        send_errmsg("Error enabling real-time clock periodic interrupts.\n");
         process_in_error=1;
         continue;
       }
@@ -626,14 +636,9 @@ static int io_process(int shmid,int ext_shmid)
           /* Release the semaphore to prevent being reconfigured while we work*/
           cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_WORKING);
 
-          /* Write the sound fragment through the sound device. ALSA blocks
+          /* Write the sound fragment through the sound device. It blocks
              until there's room in the buffer, which paces this loop. */
-          i=snd_pcm_writei(pcm,frag,samples_per_tick);
-          if(i<0)	/* Underrun or suspend : try to recover once */
-          {
-            if(snd_pcm_recover(pcm,i,1)==0)
-              i=snd_pcm_writei(pcm,frag,samples_per_tick);
-          }
+          i=cwirc_snd_write(frag,samples_per_tick);
 
           /* Did we encounter a write error ? */
           if(i<0)
@@ -693,16 +698,16 @@ static int io_process(int shmid,int ext_shmid)
    the key state */
 static T_BOOL read_straight_key_serial(void)
 {
-  int serstatus;
+  T_BOOL dsr,cts;
   static int debounce_buf_i=0;
   static int debounce_buf[DEBOUNCE_BUF_MAX_SIZE];
   static T_BOOL keystate=0;
   int i,j;
 
   /* Read the key state */
-  if(ioctl(fdser,TIOCMGET,&serstatus)!=-1)
+  if(!cwirc_serial_get_lines(&dsr,&cts))
   {
-    debounce_buf[debounce_buf_i]=(serstatus & (TIOCM_DSR|TIOCM_CTS))?
+    debounce_buf[debounce_buf_i]=(dsr || cts)?
     		DSR_LINE_CLOSED_KEY:!DSR_LINE_CLOSED_KEY;
 
     debounce_buf_i++;
@@ -729,7 +734,7 @@ static T_BOOL read_straight_key_serial(void)
    straight key, then return the emulated key state */
 static T_BOOL read_iambic_key_serial(double ticklen)
 {
-  int serstatus;
+  T_BOOL dsr,cts;
   static T_BOOL dah_debounce_buf[DEBOUNCE_BUF_MAX_SIZE];
   static T_BOOL dit_debounce_buf[DEBOUNCE_BUF_MAX_SIZE];
   static int debounce_buf_i=0;
@@ -738,21 +743,21 @@ static T_BOOL read_iambic_key_serial(double ticklen)
   int i,j;
 
   /* Read the key states */
-  if(ioctl(fdser,TIOCMGET,&serstatus)!=-1)
+  if(!cwirc_serial_get_lines(&dsr,&cts))
   {
     if(sharedmem->invertpaddles)
     {
       dah_debounce_buf[debounce_buf_i]=
-	(serstatus & TIOCM_DSR)?DSR_LINE_CLOSED_KEY:!DSR_LINE_CLOSED_KEY;
+	dsr?DSR_LINE_CLOSED_KEY:!DSR_LINE_CLOSED_KEY;
       dit_debounce_buf[debounce_buf_i]=
-	(serstatus & TIOCM_CTS)?CTS_LINE_CLOSED_KEY:!CTS_LINE_CLOSED_KEY;
+	cts?CTS_LINE_CLOSED_KEY:!CTS_LINE_CLOSED_KEY;
     }
     else
     {
       dit_debounce_buf[debounce_buf_i]=
-	(serstatus & TIOCM_DSR)?DSR_LINE_CLOSED_KEY:!DSR_LINE_CLOSED_KEY;
+	dsr?DSR_LINE_CLOSED_KEY:!DSR_LINE_CLOSED_KEY;
       dah_debounce_buf[debounce_buf_i]=
-	(serstatus & TIOCM_CTS)?CTS_LINE_CLOSED_KEY:!CTS_LINE_CLOSED_KEY;
+	cts?CTS_LINE_CLOSED_KEY:!CTS_LINE_CLOSED_KEY;
     }
 
     debounce_buf_i++;
@@ -821,68 +826,32 @@ static T_BOOL read_iambic_key_mouse(double ticklen)
 /* Open the sound device. Return codes :
     NULL : no error
     error message */
-char *open_snd_dev(char *snddev)
+static char *open_snd_dev(char *snddev)
 {
-  int err;
+  char *err;
 
-  /* Open the ALSA PCM device (e.g. "default", "pipewire", "pulse", "hw:0") */
-  if((err=snd_pcm_open(&pcm,snddev,SND_PCM_STREAM_PLAYBACK,0))<0)
-  {
-    pcm=NULL;
-    snprintf(errmsg,sizeof(errmsg),"cannot open sound device %s : %s",snddev,
-	snd_strerror(err));
-    return(errmsg);
-  }
-
-  /* Configure it : signed 16 bits native endian, stereo, 44.1kHz, with a
-     short buffer so that local keying doesn't lag the sidetone too much */
-  if((err=snd_pcm_set_params(pcm,SND_PCM_FORMAT_S16,
-	SND_PCM_ACCESS_RW_INTERLEAVED,DSP_STEREO+1,DSP_SAMPLE_FREQ,1,
-	DSP_LATENCY_US))<0)
-  {
-    snd_pcm_close(pcm);
-    pcm=NULL;
-    snprintf(errmsg,sizeof(errmsg),"cannot configure sound device %s : %s",
-	snddev,snd_strerror(err));
-    return(errmsg);
-  }
-
-  return(NULL);
+  if((err=cwirc_snd_open(snddev,DSP_SAMPLE_FREQ,DSP_STEREO+1,
+	DSP_LATENCY_US))==NULL)
+    snd_open=1;
+  return(err);
 }
 
 
 
 /* Open the serial device and perform initial setup. */
-char *open_serial_dev(char *serialdev)
+static char *open_serial_dev(char *serialdev)
 {
-  int serstatus;
+  char *err;
 
-  if((fdser=open(serialdev,O_WRONLY))==-1)
-  {
-    sprintf(errmsg,"cannot open serial device %s",serialdev);
-    return(errmsg);
-  }
+  if((err=cwirc_serial_open(serialdev))!=NULL)
+    return(err);
+  serial_open=1;
 
-  /* Ensure DTR is down, so we can read the key's contact(s) */
-  if(ioctl(fdser,TIOCMGET,&serstatus)==-1)
+  /* Power the key's contact(s) with DTR, so we can read them on DSR/CTS */
+  if(cwirc_serial_set_dtr(DTR_LINE_SET?0:1))
   {
-    close(fdser);
-    fdser=-1;
-    sprintf(errmsg,"cannot get serial device status");
-    return(errmsg);
-  }
-
-  if(DTR_LINE_SET)
-    serstatus&=~TIOCM_DTR;
-  else
-    serstatus|=TIOCM_DTR;
-  
-  if(ioctl(fdser,TIOCMSET,&serstatus)==-1)
-  {
-    close(fdser);
-    fdser=-1;
-    sprintf(errmsg,"cannot set serial device status");
-    return(errmsg);
+    close_serial_dev();
+    return("cannot set serial device status");
   }
 
   return(NULL);
@@ -890,92 +859,52 @@ char *open_serial_dev(char *serialdev)
 
 
 
-/* Start the software timer that replaces the old /dev/rtc periodic
-   interrupts (which require root on modern systems) */
-char *open_rtc_dev(void)
+/* Start the periodic timer that paces us when there's no sound card */
+static char *open_rtc_dev(void)
 {
-  if(clock_gettime(CLOCK_MONOTONIC,&timer_next)==-1)
-  {
-    sprintf(errmsg,"cannot read the monotonic clock.");
-    return(errmsg);
-  }
-  timer_running=1;
+  char *err;
 
-  return(NULL);
+  if((err=cwirc_timer_start(RTC_RATE))==NULL)
+    timer_open=1;
+  return(err);
 }
 
 
 
-/* Kept for symmetry with the old rtc code : nothing to do */
-static int enable_rtc_interrupts(void)
-{
-  return(0);
-}
-
-
-
-/* Sleep until the next timer tick, RTC_RATE times per second */
+/* Sleep until the next timer tick */
 static int wait_next_tick(void)
 {
-  struct timespec now;
-  int err;
-
-  if(!timer_running)
-    return(-1);
-
-  timer_next.tv_nsec+=1000000000L/RTC_RATE;
-  while(timer_next.tv_nsec>=1000000000L)
-  {
-    timer_next.tv_nsec-=1000000000L;
-    timer_next.tv_sec++;
-  }
-
-  /* If we've fallen more than 100ms behind (machine suspended, heavy load),
-     resynchronize instead of trying to catch up in a burst */
-  clock_gettime(CLOCK_MONOTONIC,&now);
-  if((now.tv_sec-timer_next.tv_sec)*1000000000LL+
-	(now.tv_nsec-timer_next.tv_nsec)>100000000LL)
-    timer_next=now;
-
-  while((err=clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&timer_next,NULL))
-	==EINTR);
-
-  return(err?-1:0);
+  return(cwirc_timer_wait());
 }
 
 
 
 /* Close the sound device */
-void close_snd_dev(void)
+static void close_snd_dev(void)
 {
-  /* Make sure the sound device is closed */
-  if(pcm!=NULL)
-  {
-    snd_pcm_drop(pcm);
-    snd_pcm_close(pcm);
-    pcm=NULL;
-  }
+  if(snd_open)
+    cwirc_snd_close();
+  snd_open=0;
 }
 
 
 
 /* Close the serial device */
-void close_serial_dev(void)
+static void close_serial_dev(void)
 {
-  /* Make sure the sound device is closed */
-  if(fdser!=-1)
-  {
-    close(fdser);
-    fdser=-1;
-  }
+  if(serial_open)
+    cwirc_serial_close();
+  serial_open=0;
 }
 
 
 
-/* Stop the software timer */
-void close_rtc_dev(void)
+/* Stop the timer */
+static void close_rtc_dev(void)
 {
-  timer_running=0;
+  if(timer_open)
+    cwirc_timer_stop();
+  timer_open=0;
 }
 
 
@@ -983,20 +912,7 @@ void close_rtc_dev(void)
 /* Set the external sounder line */
 static int set_sounder_line(T_BOOL state)
 {
-  int serstatus;
-
-  if(ioctl(fdser,TIOCMGET,&serstatus)==-1)
-    return(-1);
-
-  if(RTS_LINE_SET)
-    serstatus=state?serstatus | TIOCM_RTS:serstatus & (~TIOCM_RTS);
-  else
-    serstatus=state?serstatus & (~TIOCM_RTS):serstatus | TIOCM_RTS;
-  
-  if(ioctl(fdser,TIOCMSET,&serstatus)==-1)
-    return(-1);
-
-  return(0);
+  return(cwirc_serial_set_rts(RTS_LINE_SET?state:!state));
 }
 
 

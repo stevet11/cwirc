@@ -1,5 +1,4 @@
 /* Definitions */
-#define RCFILE			"~/.cwircrc"
 #define	MAX_NICK_SIZE		64	/* That should be more than enough */
 #define	MAX_GRIDSQUARE_SIZE	7
 #define	MAX_CHANNEL_NAME_SIZE	128	/* That should be more than enough */

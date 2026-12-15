@@ -1,0 +1,152 @@
+# CWirc - HexChat morse code plugin
+#
+# Windows (Visual Studio 2022 Build Tools, from a "x64 Native Tools" prompt) :
+#   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build
+#   cmake --install build --prefix dist      (or see README.windows)
+#
+# Linux : the Makefile is the usual way, but this works too (needs GTK 2 and
+# ALSA development packages).
+
+cmake_minimum_required(VERSION 3.16...3.31)
+project(cwirc VERSION 2.0.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
+set(FRONTEND cwirc_frontend)
+
+if(WIN32)
+  # These two aren't used on Windows : the plugin finds the frontend next to
+  # itself and the frontend finds its extensions next to itself
+  set(FRONTEND_PATH "${FRONTEND}.exe")
+  set(EXTENSIONS_DIR "extensions")
+else()
+  include(GNUInstallDirs)
+  set(PLUGIN_INSTALL_DIRECTORY "$ENV{HOME}/.config/hexchat/addons"
+      CACHE PATH "Where HexChat loads plugins from")
+  set(FRONTEND_PATH "${CMAKE_INSTALL_FULL_BINDIR}/${FRONTEND}")
+  set(EXTENSIONS_DIR "${CMAKE_INSTALL_FULL_LIBDIR}/cwirc/extensions")
+endif()
+
+# ---- Generated headers
+set(VERSION ${PROJECT_VERSION})
+configure_file(${SRC}/common.h.in ${GEN}/common.h @ONLY)
+
+add_executable(mksndinclude ${SRC}/mksndinclude.c)
+target_include_directories(mksndinclude PRIVATE ${SRC})
+foreach(snd sounder_down sounder_up)
+  add_custom_command(
+    OUTPUT ${GEN}/${snd}.h
+    COMMAND mksndinclude ${snd} ${SRC}/res/${snd}.wav ${GEN}/${snd}.h
+    DEPENDS mksndinclude ${SRC}/res/${snd}.wav
+    VERBATIM)
+endforeach()
+add_custom_target(sounds DEPENDS ${GEN}/sounder_down.h ${GEN}/sounder_up.h)
+
+# ---- Common settings
+add_library(cwirc_options INTERFACE)
+target_include_directories(cwirc_options INTERFACE
+    ${GEN} ${SRC} ${CMAKE_CURRENT_SOURCE_DIR}/hexchat)
+if(MSVC)
+  target_compile_definitions(cwirc_options INTERFACE
+      WIN32 _WIN32_WINNT=0x0A00 WINVER=0x0A00 UNICODE _UNICODE
+      _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS _USE_MATH_DEFINES)
+  # The 2003 code converts between int/double/size_t freely : don't drown
+  # real warnings in those
+  target_compile_options(cwirc_options INTERFACE /W3 /utf-8 /wd4244 /wd4267
+      /wd4146)
+  # One self-contained DLL/EXE each : no Visual C++ runtime to install
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+elseif(WIN32)
+  target_compile_definitions(cwirc_options INTERFACE
+      _WIN32_WINNT=0x0A00 WINVER=0x0A00 _USE_MATH_DEFINES)
+else()
+  target_compile_definitions(cwirc_options INTERFACE LINUX)
+  target_compile_options(cwirc_options INTERFACE -Wall -Wstrict-prototypes)
+endif()
+
+if(WIN32)
+  set(PLATFORM_SRCS ${SRC}/win32/platform_win32.c ${SRC}/win32/ipc_win32.c)
+  set(IO_SRCS ${SRC}/win32/sound_winmm.c ${SRC}/win32/serial_win32.c
+              ${SRC}/win32/timer_win32.c)
+  set(GUI_SRCS ${SRC}/win32/gui_win32.c ${SRC}/win32/xpm.c)
+  set(PLATFORM_LIBS winmm)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GTK2 REQUIRED IMPORTED_TARGET gtk+-2.0)
+  pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
+  set(PLATFORM_SRCS ${SRC}/posix/platform_posix.c ${SRC}/posix/ipc_sysv.c)
+  set(IO_SRCS ${SRC}/posix/sound_alsa.c ${SRC}/posix/serial_posix.c
+              ${SRC}/posix/timer_posix.c)
+  set(GUI_SRCS ${SRC}/posix/gui_gtk.c)
+  set(PLATFORM_LIBS m)
+endif()
+
+# ---- The HexChat plugin : cwirc.dll / cwirc.so
+add_library(cwirc MODULE
+    ${SRC}/plugin.c ${SRC}/grid.c ${SRC}/propagation.c ${SRC}/cwframe.c
+    ${PLATFORM_SRCS})
+target_link_libraries(cwirc PRIVATE cwirc_options ${PLATFORM_LIBS})
+set_target_properties(cwirc PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+add_dependencies(cwirc sounds)
+
+# ---- The frontend : control panel, sound and key I/O
+add_executable(${FRONTEND} WIN32
+    ${SRC}/frontend.c ${SRC}/io.c ${SRC}/keyer.c ${SRC}/grid.c
+    ${SRC}/propagation.c ${SRC}/cwsound.c ${SRC}/cwdecoder.c ${SRC}/cwframe.c
+    ${SRC}/rcfile.c ${SRC}/extension.c
+    ${PLATFORM_SRCS} ${IO_SRCS} ${GUI_SRCS})
+target_include_directories(${FRONTEND} PRIVATE ${SRC}/res)
+target_link_libraries(${FRONTEND} PRIVATE cwirc_options ${PLATFORM_LIBS})
+add_dependencies(${FRONTEND} sounds)
+if(WIN32)
+  target_sources(${FRONTEND} PRIVATE ${SRC}/win32/cwirc.manifest
+                                     ${SRC}/win32/frontend.rc)
+  target_link_libraries(${FRONTEND} PRIVATE comctl32)
+  if(MSVC)
+    # A GUI program (no console window) that still starts at main()
+    target_link_options(${FRONTEND} PRIVATE /ENTRY:mainCRTStartup)
+  endif()
+else()
+  target_link_libraries(${FRONTEND} PRIVATE PkgConfig::GTK2 PkgConfig::ALSA)
+endif()
+
+# ---- The practice sender extension
+add_executable(cw_practice practice/cw_practice.c ${PLATFORM_SRCS})
+target_link_libraries(cw_practice PRIVATE cwirc_options ${PLATFORM_LIBS})
+if(WIN32)
+  target_sources(cw_practice PRIVATE ${SRC}/win32/cwirc.manifest)
+endif()
+
+# ---- Install
+if(WIN32)
+  # Laid out like HexChat's addons folder (%APPDATA%\HexChat\addons)
+  install(TARGETS cwirc DESTINATION addons)
+  install(TARGETS ${FRONTEND} DESTINATION addons/cwirc)
+  install(TARGETS cw_practice DESTINATION addons/cwirc/extensions)
+else()
+  install(TARGETS cwirc DESTINATION ${PLUGIN_INSTALL_DIRECTORY})
+  install(TARGETS ${FRONTEND} DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(TARGETS cw_practice DESTINATION ${CMAKE_INSTALL_LIBDIR}/cwirc/extensions)
+endif()
+
+# ---- Test host : loads the plugin like HexChat does (see tests/hostsim.c)
+option(CWIRC_BUILD_TESTS "Build the plugin test host" ON)
+if(CWIRC_BUILD_TESTS)
+  add_executable(cwirc_hostsim tests/hostsim.c)
+  target_include_directories(cwirc_hostsim PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/hexchat)
+  if(WIN32)
+    target_link_libraries(cwirc_hostsim PRIVATE winmm)
+    if(MSVC)
+      target_compile_definitions(cwirc_hostsim PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+  else()
+    # The plugin finds the hexchat_* functions in the host executable
+    set_target_properties(cwirc_hostsim PROPERTIES ENABLE_EXPORTS ON)
+    target_link_libraries(cwirc_hostsim PRIVATE ${CMAKE_DL_LIBS})
+  endif()
+endif()

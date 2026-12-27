@@ -274,12 +274,96 @@ void hexchat_list_free(hexchat_plugin *ph,hexchat_list *xlist)
 
 
 
+#ifdef _WIN32
+/* ---- mIRC mode : the plugin built for mIRC (src/mirc), called the way
+        src/mirc/cwirc.mrc calls it ---- */
+typedef struct
+{
+  DWORD mVersion;
+  HWND mHwnd;
+  BOOL mKeep;
+  BOOL mUnicode;
+  DWORD mBeta;
+  DWORD mBytes;
+} MIRC_LOADINFO;
+typedef int (__stdcall *mirc_proc)(HWND,HWND,wchar_t *,wchar_t *,BOOL,BOOL);
+
+static int mirc_mode=0;
+static void (__stdcall *mirc_load)(MIRC_LOADINFO *);
+static int (__stdcall *mirc_unload)(int);
+static mirc_proc mirc_command,mirc_event,mirc_tick,mirc_next;
+
+/* Call a routine : header (connection 1, our channel, also the active window)
+   TAB args. Return the result, UTF-8 */
+static const char *mirc_call(mirc_proc proc,const char *args)
+{
+  static wchar_t data[8192];
+  static char result[8192];
+  char in[8192];
+
+  snprintf(in,sizeof(in),"1\t%s\tirc.test\t1\t%s\tirc.test\tme%s%s",channel,
+	channel,args[0]?"\t":"",args);
+  MultiByteToWideChar(CP_UTF8,0,in,-1,data,8192);
+  proc(NULL,NULL,data,NULL,FALSE,FALSE);
+  WideCharToMultiByte(CP_UTF8,0,data,-1,result,sizeof(result),NULL,NULL);
+  return(result);
+}
+
+void hexchat_print(hexchat_plugin *ph,const char *text);
+void hexchat_command(hexchat_plugin *ph,const char *command);
+
+/* Do what the DLL queued, as the script does */
+static void mirc_run(void)
+{
+  static wchar_t data[8192];
+  char line[8192],*f[4],*p;
+  char cmd[8192];
+  int n;
+
+  for(;;)
+  {
+    data[0]=0;
+    mirc_next(NULL,NULL,data,NULL,FALSE,FALSE);
+    WideCharToMultiByte(CP_UTF8,0,data,-1,line,sizeof(line),NULL,NULL);
+    if(!line[0])
+      break;
+    for(n=0,p=line;n<4;n++)
+    {
+      f[n]=p;
+      if(n<3 && (p=strchr(p,'\t'))!=NULL)
+        *p++=0;
+      else if(n<3)
+        p="";
+    }
+    if(!strcmp(f[0],"ECHO"))
+      hexchat_print(NULL,f[3]);
+    else
+    {
+      /* Same as what the HexChat plugin sends */
+      snprintf(cmd,sizeof(cmd),"%s %s %s",f[0],f[2],f[3]);
+      hexchat_command(NULL,cmd);
+    }
+  }
+}
+#endif
+
+
+
 /* ---- Driving the plugin ---- */
 
 /* Call every timer hook (HexChat calls CWirc's every 10ms) */
 static void pump(void)
 {
   int i;
+
+#ifdef _WIN32
+  if(mirc_mode)
+  {
+    mirc_call(mirc_tick,"");
+    mirc_run();
+    return;
+  }
+#endif
 
   for(i=0;i<MAX_HOOKS;i++)
     if(hooks[i].used && hooks[i].type==HOOK_TIMER)
@@ -308,6 +392,18 @@ static int run_command(const char *name)
   char cmd[64];
   int i;
 
+#ifdef _WIN32
+  if(mirc_mode)
+  {
+    char args[128];
+    int r;
+
+    snprintf(args,sizeof(args),"%s\t",name);
+    r=atoi(mirc_call(mirc_command,args));
+    mirc_run();
+    return(r?1:-1);
+  }
+#endif
   snprintf(cmd,sizeof(cmd),"%s",name);
   for(i=0;i<32;i++)
     word[i]=word_eol[i]=empty;
@@ -328,6 +424,18 @@ static void receive(const char *nick,const char *text)
   char n[64],t[4096];
   int i;
 
+#ifdef _WIN32
+  if(mirc_mode)
+  {
+    char args[4096];
+
+    snprintf(args,sizeof(args),"Channel Message\t%s\t%s",nick,text);
+    if(strcmp(mirc_call(mirc_event,args),"1"))
+      printf("the plugin didn't take the frame\n");
+    mirc_run();
+    return;
+  }
+#endif
   snprintf(n,sizeof(n),"%s",nick);
   snprintf(t,sizeof(t),"%s",text);
   for(i=0;i<32;i++)
@@ -647,7 +755,7 @@ int main(int argc,char *argv[])
   {
     fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
 	"[--loopback] [--expect TEXT]\n"
-	"Windows : [--extension NAME] [--sendinput] "
+	"Windows : [--mirc] [--extension NAME] [--sendinput] "
 	"[--timing post|input|usbkey]\n"
 	"Linux : [--timing fifo:PATH]\n",
 	argv[0]);
@@ -663,6 +771,7 @@ int main(int argc,char *argv[])
 #ifdef _WIN32
     else if(!strcmp(argv[i],"--extension") && i+1<argc) extension=argv[++i];
     else if(!strcmp(argv[i],"--sendinput")) key_mode=KEY_INPUT;
+    else if(!strcmp(argv[i],"--mirc")) mirc_mode=1;
     else if(!strcmp(argv[i],"--timing") && i+1<argc)
     {
       timing=1;
@@ -705,6 +814,34 @@ int main(int argc,char *argv[])
   }
   init=(void *)GetProcAddress(lib,"hexchat_plugin_init");
   deinit=(void *)GetProcAddress(lib,"hexchat_plugin_deinit");
+  if(mirc_mode)
+  {
+    MIRC_LOADINFO li;
+
+    mirc_load=(void *)GetProcAddress(lib,"LoadDll");
+    mirc_unload=(void *)GetProcAddress(lib,"UnloadDll");
+    mirc_command=(mirc_proc)GetProcAddress(lib,"command");
+    mirc_event=(mirc_proc)GetProcAddress(lib,"event");
+    mirc_tick=(mirc_proc)GetProcAddress(lib,"tick");
+    mirc_next=(mirc_proc)GetProcAddress(lib,"next");
+    check(mirc_load && mirc_unload && mirc_command && mirc_event &&
+	mirc_tick && mirc_next,"the mIRC DLL exports its routines");
+    if(!mirc_load || !mirc_unload || !mirc_command || !mirc_event ||
+	!mirc_tick || !mirc_next)
+      return(1);
+
+    /* As mIRC 7 does : keep it loaded, it asks for UTF-16 */
+    memset(&li,0,sizeof(li));
+    li.mVersion=7;
+    li.mKeep=TRUE;
+    li.mBytes=8192;
+    mirc_load(&li);
+    check(li.mKeep && li.mUnicode,"the DLL stays loaded, in UTF-16");
+
+    /* The first call starts the plugin */
+    pump();
+    check(strstr(logbuf,"CWirc loaded")!=NULL,"plugin initializes");
+  }
 #else
   if((lib=dlopen(argv[1],RTLD_NOW))==NULL)
   {
@@ -715,6 +852,10 @@ int main(int argc,char *argv[])
 	dlsym(lib,"hexchat_plugin_init");
   deinit=(int (*)(void))dlsym(lib,"hexchat_plugin_deinit");
 #endif
+#ifdef _WIN32
+  if(!mirc_mode)
+#endif
+  {
   check(init!=NULL && deinit!=NULL,"plugin exports its entry points");
   if(init==NULL || deinit==NULL)
     return(1);
@@ -740,6 +881,7 @@ int main(int argc,char *argv[])
 
   check(init(&plugin,&name,&desc,&version,NULL)==1 &&
 	strstr(logbuf,"CWirc loaded"),"plugin initializes");
+  }
 
   /* 1. Start the frontend */
   run_command("CW");
@@ -896,8 +1038,16 @@ int main(int argc,char *argv[])
 #ifdef _WIN32
   check(FindWindowW(L"CWircPanel",NULL)==NULL,"control panel is gone");
 #endif
-  deinit();
-  check(strstr(logbuf,"CWirc unloaded")!=NULL,"plugin unloads");
+#ifdef _WIN32
+  if(mirc_mode)
+    /* What the DLL prints while unloading can't reach mIRC anymore */
+    check(mirc_unload(0)==1,"the DLL unloads");
+  else
+#endif
+  {
+    deinit();
+    check(strstr(logbuf,"CWirc unloaded")!=NULL,"plugin unloads");
+  }
 
   printf("%s (%d failure%s)\n",failures?"FAILED":"ALL PASSED",failures,
 	failures==1?"":"s");

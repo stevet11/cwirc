@@ -121,12 +121,32 @@ if(WIN32)
   target_sources(cw_practice PRIVATE ${SRC}/win32/cwirc.manifest)
 endif()
 
+# ---- mIRC (and AdiIRC) : the same plugin, with the HexChat functions it uses
+#      provided by src/mirc/mirc_host.c, driven by src/mirc/cwirc.mrc. It must
+#      match the client : 32-bit for mIRC, 64-bit for 64-bit AdiIRC.
+if(WIN32)
+  add_library(cwirc_mirc MODULE
+      ${SRC}/mirc/mirc_host.c ${SRC}/mirc/cwirc_mirc.def
+      ${SRC}/plugin.c ${SRC}/grid.c ${SRC}/propagation.c ${SRC}/cwframe.c
+      ${PLATFORM_SRCS})
+  target_link_libraries(cwirc_mirc PRIVATE cwirc_options ${PLATFORM_LIBS})
+  set_target_properties(cwirc_mirc PROPERTIES PREFIX "" OUTPUT_NAME cwirc
+      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc)
+  add_dependencies(cwirc_mirc sounds)
+endif()
+
 # ---- Install
 if(WIN32)
   # Laid out like HexChat's addons folder (%APPDATA%\HexChat\addons)
   install(TARGETS cwirc DESTINATION addons)
   install(TARGETS ${FRONTEND} DESTINATION addons/cwirc)
   install(TARGETS cw_practice DESTINATION addons/cwirc/extensions)
+  # The mIRC package : everything in one folder
+  install(TARGETS cwirc_mirc DESTINATION mirc)
+  install(FILES ${SRC}/mirc/cwirc.mrc DESTINATION mirc)
+  install(TARGETS ${FRONTEND} DESTINATION mirc)
+  install(TARGETS cw_practice DESTINATION mirc/extensions)
 else()
   install(TARGETS cwirc DESTINATION ${PLUGIN_INSTALL_DIRECTORY})
   install(TARGETS ${FRONTEND} DESTINATION ${CMAKE_INSTALL_BINDIR})

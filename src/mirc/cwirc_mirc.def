@@ -1,0 +1,10 @@
+; mIRC finds DLL routines by their plain names : no stdcall decorations
+LIBRARY cwirc
+EXPORTS
+  LoadDll
+  UnloadDll
+  command
+  event
+  tick
+  next
+  version

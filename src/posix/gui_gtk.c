@@ -1210,8 +1210,9 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the general information label inside the table */
   label=gtk_label_new("CWirc - IRC Morse code chat application\n"
-		"Version: " VERSION ", build date: " __DATE__ "\n"
-		"(c) Pierre-Philippe Coupard <pcoupard@skynet.be>\n\n"
+		"Version: " VERSION "\n"
+		"(c) Pierre-Philippe Coupard F8EJF <pcoupard@skynet.be>\n"
+		"2.1.0 : Steve Thielemann KX4XD\n\n"
 		"This program is distributed under the terms of the GNU "
 				"General Public License");
   gtk_table_attach(GTK_TABLE(table),label,0,1,0,1,

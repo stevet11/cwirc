@@ -1,0 +1,51 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: CWirc
+Upstream-Contact: Steve Thielemann KX4XD <stevet11@users.noreply.github.com>
+Source: https://github.com/stevet11/cwirc
+
+Files: *
+Copyright: 2003-2006 Pierre-Philippe Coupard F8EJF <pcoupard@skynet.be>
+           2026 Steve Thielemann KX4XD <stevet11@users.noreply.github.com>
+License: GPL-1+
+Comment: The source files say they're distributed under "the terms of the
+ GNU General Public License" without naming a version, and CWirc comes with
+ version 2 of the GPL (COPYING). Section 9 of the GPL lets a program that
+ names no version be used under any version published by the Free Software
+ Foundation.
+
+Files: hexchat/hexchat-plugin.h
+Copyright: 1998-2010 Peter Zelezny
+           2009-2013 Berke Viktor
+License: GPL-2+
+
+Files: debian/*
+Copyright: 2026 Steve Thielemann KX4XD <stevet11@users.noreply.github.com>
+License: GPL-1+
+
+License: GPL-1+
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation; either version 1, or (at your option) any later
+ version.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ for more details.
+ .
+ On Debian systems, the complete text of version 1 of the GNU General
+ Public License can be found in "/usr/share/common-licenses/GPL-1".
+
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation; either version 2 of the License, or (at your option)
+ any later version.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ for more details.
+ .
+ On Debian systems, the complete text of version 2 of the GNU General
+ Public License can be found in "/usr/share/common-licenses/GPL-2".

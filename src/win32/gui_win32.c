@@ -820,10 +820,11 @@ static void build_pages(void)
   /* ---- About ---- */
   new_page("About");
   label("CWirc - IRC Morse code chat application\n"
-	"Version: " VERSION " (Windows), build date: " __DATE__ "\n"
-	"(c) Pierre-Philippe Coupard <pcoupard@skynet.be>\n\n"
+	"Version: " VERSION " (Windows)\n"
+	"(c) Pierre-Philippe Coupard F8EJF <pcoupard@skynet.be>\n"
+	"2.1.0 : Steve Thielemann KX4XD\n\n"
 	"This program is distributed under the terms of the GNU "
-	"General Public License",16,16,500,100);
+	"General Public License",16,16,500,130);
   hwnd=label("CWirc " VERSION,560,24,260,36);
   SendMessageW(hwnd,WM_SETFONT,(WPARAM)title_font,FALSE);
   hwnd=label("by F8EJF",560,64,260,26);

@@ -29,7 +29,15 @@ client and run it. The setup finds HexChat, mIRC and AdiIRC and installs CWirc
 for the ones you pick. It needs no administrator rights. See
 [README.windows](README.windows).
 
-**Linux (HexChat):** build it from source for your user. No root is needed:
+**Debian and Ubuntu:** the [releases page](https://github.com/stevet11/cwirc/releases)
+has packages for Debian 12 and 13 and Ubuntu 22.04 and 24.04, on amd64 and
+arm64 (Raspberry Pi OS 64-bit included). Pick the one for your release and
+install it with apt, which also installs HexChat:
+
+    sudo apt install ./cwirc_2.1.0-1*deb12_amd64.deb
+
+**Other Linux, or from source (HexChat):** build it for your user. No root is
+needed:
 
     sudo apt install build-essential pkg-config libgtk2.0-dev libasound2-dev hexchat
     make

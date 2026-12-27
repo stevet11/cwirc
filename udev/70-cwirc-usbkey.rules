@@ -1,0 +1,6 @@
+# CWirc - USB key adapters : give the logged-in user access to the keyer's
+# input devices, so CWirc can read (and grab) it without root. Add a line
+# with your adapter's ids (from lsusb) if it isn't listed. See README.usbkey.
+#
+# HAM CWUSB straight key adapter
+SUBSYSTEM=="input", ATTRS{idVendor}=="34bf", ATTRS{idProduct}=="ff0b", TAG+="uaccess"

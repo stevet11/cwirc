@@ -1,0 +1,33 @@
+Source: cwirc
+Section: hamradio
+Priority: optional
+Maintainer: Steve Thielemann KX4XD <stevet11@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               cmake,
+               pkgconf | pkg-config,
+               libgtk2.0-dev,
+               libasound2-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/stevet11/cwirc
+Vcs-Browser: https://github.com/stevet11/cwirc
+Vcs-Git: https://github.com/stevet11/cwirc.git
+Rules-Requires-Root: no
+
+Package: cwirc
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, hexchat
+Description: send and receive morse code over IRC (HexChat plugin)
+ CWirc is a HexChat plugin for sending and receiving raw morse code over
+ the internet, using IRC servers as reflectors. It emulates a radio rig:
+ virtual CW channels, several senders on one channel, a sidetone, an
+ automatic decoder, and optional QRN and propagation simulation.
+ .
+ Morse is keyed with the mouse, a straight key or paddle on a serial port,
+ or a USB key adapter that shows up as a mouse or keyboard (a udev rule
+ gives the logged-in user access to the HAM CWUSB adapter). Sound goes
+ through ALSA, so PipeWire and PulseAudio work; a sounder can be driven
+ from a serial port too.
+ .
+ CWirc users on HexChat, mIRC and AdiIRC can talk to each other. The
+ package includes cw_practice, an extension that sends practice text or
+ code groups.

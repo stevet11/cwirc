@@ -1,0 +1,8 @@
+cwirc (2.1.0-1) unstable; urgency=medium
+
+  * CWirc 2.1.0 : HexChat instead of X-Chat, ALSA sound, Windows, mIRC and
+    AdiIRC support, USB keyers, the cw_practice extension. See Changelog.
+  * First package from the GitHub repository ; the udev rule for the HAM
+    CWUSB key adapter is included.
+
+ -- Steve Thielemann KX4XD <stevet11@users.noreply.github.com>  Sun, 27 Dec 2026 16:30:00 -0500

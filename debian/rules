@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/architecture.mk
+
+%:
+	dh $@ --buildsystem=cmake
+
+# The plugin goes in HexChat's system plugin folder, which HexChat loads at
+# startup ; the panel in /usr/bin, cw_practice in /usr/lib/<arch>/cwirc
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DPLUGIN_INSTALL_DIRECTORY=/usr/lib/$(DEB_HOST_MULTIARCH)/hexchat/plugins \
+		-DCWIRC_BUILD_TESTS=OFF
+
+override_dh_installchangelogs:
+	dh_installchangelogs Changelog

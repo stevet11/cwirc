@@ -162,6 +162,7 @@ SRCFILES=	COPYING Changelog Makefile CMakeLists.txt README.md MANUAL LISEZMOI	\
 		schematics/rs232_key_connection.jpg			\
 		schematics/cw_oscillator.jpg				\
 		src hexchat/hexchat-plugin.h practice/cw_practice.c	\
+		debian udev/70-cwirc-usbkey.rules ci/build-deb.sh	\
 		rpm/cwirc.spec rpm/rpmmacros
 
 release:	source_release debian_release rpm_release

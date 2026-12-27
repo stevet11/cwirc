@@ -1,0 +1,43 @@
+.TH CWIRC_FRONTEND 1 "December 2026" "CWirc 2.1.0" "User Commands"
+.SH NAME
+cwirc_frontend \- control panel of the CWirc morse code plugin for HexChat
+.SH SYNOPSIS
+.B cwirc_frontend
+.SH DESCRIPTION
+.B cwirc_frontend
+is the control panel of CWirc, a HexChat plugin that sends and receives raw
+morse code over IRC. It isn't meant to be run by hand: the CWirc plugin
+starts it when you type
+.B /CW
+in HexChat (or click the CWirc userlist button), and closes it on the next
+.BR /CW .
+.PP
+The panel has the keying area (left mouse button: straight key or dit
+paddle, right button: dah paddle), the CW channel, pitch, squelch and gain
+settings, the automatic decoder, keyer and simulation settings, and the I/O
+settings: sound device (an ALSA PCM name, such as "default"), serial key or
+sounder, and USB key adapters.
+.PP
+Other HexChat commands added by the plugin:
+.B /CWLOCK
+keeps CWirc on the current channel or query,
+.B /CWUNLOCK
+undoes it.
+.SH FILES
+.TP
+.I ~/.cwircrc
+the settings
+.TP
+.I ~/.config/cwirc/
+cw_practice's settings and texts
+.TP
+.I /usr/share/doc/cwirc/MANUAL
+the full manual
+.SH SEE ALSO
+.BR hexchat (1)
+.PP
+/usr/share/doc/cwirc/README.usbkey for USB key adapters.
+.SH AUTHORS
+CWirc was written by Pierre-Philippe Coupard F8EJF (up to 2.0.0). Version
+2.1.0, with HexChat, ALSA, Windows, mIRC/AdiIRC and USB keyer support, is by
+Steve Thielemann KX4XD.

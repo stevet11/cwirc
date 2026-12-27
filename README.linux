@@ -8,6 +8,35 @@ sound (so PipeWire and PulseAudio work). This file covers building and
 installing it there, the cw_practice extension, and the practice bot and
 test tools. What changed since CWirc 2.0.0 is in Changelog.
 
+Debian and Ubuntu packages
+--------------------------
+The GitHub releases have .deb packages for Debian 12 (bookworm), Debian 13
+(trixie), Ubuntu 22.04 and Ubuntu 24.04, for amd64 and arm64. Each release
+needs its own package, because their library package names differ. Install
+it with apt, which pulls in HexChat, GTK 2 and ALSA :
+
+    sudo apt install ./cwirc_2.1.0-1*deb13_amd64.deb
+
+The package puts the plugin in HexChat's system plugin folder
+(/usr/lib/<arch>/hexchat/plugins, loaded at startup), the control panel in
+/usr/bin, cw_practice in /usr/lib/<arch>/cwirc/extensions, the docs in
+/usr/share/doc/cwirc, and a udev rule for the HAM CWUSB key adapter in
+/usr/lib/udev/rules.d (see README.usbkey to add other adapters).
+
+If you installed CWirc with "make install" before, remove that copy, or
+HexChat loads the plugin twice :
+
+    make uninstall      (or : rm ~/.config/hexchat/addons/cwirc.so)
+
+To build the packages yourself, with Docker :
+
+    docker run --rm -v "$PWD:/src" debian:trixie sh /src/ci/build-deb.sh build ~deb13
+    docker run --rm -v "$PWD:/src" debian:trixie sh /src/ci/build-deb.sh test
+
+(the first puts the .deb in out/, the second installs it in a fresh
+container and checks it). Or, on a Debian system with the build
+dependencies : dpkg-buildpackage -b -us -uc.
+
 Building
 --------
 Install the build dependencies (Debian/Ubuntu) :

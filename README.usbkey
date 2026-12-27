@@ -42,7 +42,9 @@ reach the desktop, wherever the mouse pointer is.
 
 Input devices are only readable by root and the "input" group. Rather than
 joining "input" (which lets every program read every keyboard), give the
-logged-in user access to just the keyer with a udev rule :
+logged-in user access to just the keyer with a udev rule. The Debian/Ubuntu
+package installs one for the HAM CWUSB (udev/70-cwirc-usbkey.rules) ; for
+other adapters, or without the package :
 
   echo 'SUBSYSTEM=="input", ATTRS{idVendor}=="34bf", ATTRS{idProduct}=="ff0b", TAG+="uaccess"' \
 	| sudo tee /etc/udev/rules.d/70-cwirc-usbkey.rules

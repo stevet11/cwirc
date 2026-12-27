@@ -7,3 +7,4 @@ practice/cw_practice
 mksndinclude
 __pycache__/
 tools/cwirc_bot.ini
+dist/

@@ -159,13 +159,22 @@ if(WIN32)
   find_program(ISCC_EXE ISCC
     PATHS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{ProgramFiles}/Inno Setup 6"
           "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
+  # 32-bit mIRC needs the 32-bit mIRC files : the mirc folder of a 32-bit
+  # build's install tree (cmake --install build-x86 --prefix dist-x86)
+  set(CWIRC_MIRC32_DIR "" CACHE PATH
+      "mirc folder of a 32-bit install tree, for the installer")
   if(ISCC_EXE)
     set(STAGE ${CMAKE_BINARY_DIR}/installer-stage)
+    set(ISCC_MIRC32)
+    if(CWIRC_MIRC32_DIR)
+      file(TO_NATIVE_PATH "${CWIRC_MIRC32_DIR}" MIRC32_NATIVE)
+      set(ISCC_MIRC32 "/DMirc32Dir=${MIRC32_NATIVE}")
+    endif()
     add_custom_target(installer
       COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --prefix ${STAGE}
               --config $<CONFIG>
       COMMAND ${ISCC_EXE} /Q /DAppVersion=${PROJECT_VERSION}
-              /DSrcDir=${CMAKE_SOURCE_DIR} /DDistDir=${STAGE}
+              /DSrcDir=${CMAKE_SOURCE_DIR} /DDistDir=${STAGE} ${ISCC_MIRC32}
               /DOutDir=${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/installer/cwirc.iss
       DEPENDS cwirc ${FRONTEND} cw_practice
       COMMENT "Making the CWirc installer"

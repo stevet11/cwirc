@@ -5,7 +5,10 @@
 ;                      %APPDATA%\HexChat\addons\cwirc\  (control panel, extensions)
 ;   mIRC             : <mIRC settings folder>\cwirc\  (cwirc.dll, cwirc.mrc, control
 ;                      panel, extensions), and cwirc.mrc in mirc.ini's scripts
-; The mIRC files match mIRC's own build (32 or 64-bit). The clients must be
+;   AdiIRC           : %LOCALAPPDATA%\AdiIRC\cwirc\  (the mIRC files), and
+;                      cwirc.mrc in AdiIRC's config.ini [Scripts]
+; The mIRC files match the client's own build (32 or 64-bit : AdiIRC, a .NET
+; program, runs 64-bit on 64-bit Windows). The clients must be
 ; closed while installing. No administrator rights needed. Uninstalling leaves
 ; the settings (%APPDATA%\CWirc) alone.
 ;
@@ -70,6 +73,15 @@ Source: "{#SrcDir}\README.windows"; DestDir: "{code:MircCwirc}\doc"; DestName: "
 Source: "{#SrcDir}\README.usbkey"; DestDir: "{code:MircCwirc}\doc"; DestName: "README-usbkey.txt"; Check: WantMirc; Flags: ignoreversion
 Source: "{#SrcDir}\COPYING"; DestDir: "{code:MircCwirc}\doc"; DestName: "COPYING.txt"; Check: WantMirc; Flags: ignoreversion
 
+; AdiIRC : the mIRC files
+Source: "{#DistDir}\mirc\*"; DestDir: "{code:AdiCwirc}"; Check: WantAdi64; Flags: ignoreversion recursesubdirs
+#ifdef Mirc32Dir
+Source: "{#Mirc32Dir}\*"; DestDir: "{code:AdiCwirc}"; Check: WantAdi32; Flags: ignoreversion recursesubdirs
+#endif
+Source: "{#SrcDir}\README.windows"; DestDir: "{code:AdiCwirc}\doc"; DestName: "README-windows.txt"; Check: WantAdi; Flags: ignoreversion
+Source: "{#SrcDir}\README.usbkey"; DestDir: "{code:AdiCwirc}\doc"; DestName: "README-usbkey.txt"; Check: WantAdi; Flags: ignoreversion
+Source: "{#SrcDir}\COPYING"; DestDir: "{code:AdiCwirc}\doc"; DestName: "COPYING.txt"; Check: WantAdi; Flags: ignoreversion
+
 [UninstallDelete]
 ; Folders left behind, if empty
 Type: dirifempty; Name: "{userappdata}\HexChat\addons\cwirc\extensions"
@@ -83,34 +95,84 @@ FinishedLabelNoIcons=CWirc is installed.%n%nStart your IRC client, join a channe
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
   MircScript = 'cwirc\cwirc.mrc';
+  AdiScript = '.\cwirc\cwirc.mrc';
 
 type
-  TAnsiLines = array of AnsiString;	{ mirc.ini lines, as bytes }
+  TAnsiLines = array of AnsiString;	{ .ini lines, as bytes }
 
 var
   HexChatExe, MircExe, MircMachine, MircDir, UninstallMircDir: String;
+  AdiExe, AdiMachine, AdiDir, UninstallAdiDir: String;
   ClientsPage: TInputOptionWizardPage;
-  HexChatIndex, MircIndex: Integer;
+  HexChatIndex, MircIndex, AdiIndex: Integer;
 
 { ---- Finding the clients ---- }
 
-{ The CPU a program is built for, from its PE header : 'x64', 'x86' or '' }
+{ Little-endian numbers in a file's bytes, at 0-based offsets (-1 past the end) }
+function U16(const Data: AnsiString; Off: Integer): Integer;
+begin
+  Result := -1;
+  if (Off >= 0) and (Off + 2 <= Length(Data)) then
+    Result := Ord(Data[Off + 1]) + Ord(Data[Off + 2]) * 256;
+end;
+
+function U32(const Data: AnsiString; Off: Integer): Integer;
+begin
+  Result := -1;
+  if (Off >= 0) and (Off + 4 <= Length(Data)) and (Ord(Data[Off + 4]) < $80) then
+    Result := U16(Data, Off) + U16(Data, Off + 2) * 65536;
+end;
+
+{ A .NET program's CLR flags (-1 for a native one) }
+function ClrFlags(const Data: AnsiString; PE: Integer): Integer;
+var
+  Opt, Dirs, Rva, NSec, S, I, VA: Integer;
+begin
+  Result := -1;
+  Opt := PE + 24;
+  if U16(Data, Opt) = $20B then
+    Dirs := Opt + 112	{ PE32+ }
+  else
+    Dirs := Opt + 96;
+  Rva := U32(Data, Dirs + 14 * 8);	{ the CLR header }
+  if Rva <= 0 then
+    Exit;
+  NSec := U16(Data, PE + 6);
+  S := Opt + U16(Data, PE + 20);
+  for I := 0 to NSec - 1 do
+  begin
+    VA := U32(Data, S + 12);
+    if (VA >= 0) and (Rva >= VA) and (Rva < VA + U32(Data, S + 8)) then
+    begin
+      Result := U32(Data, Rva - VA + U32(Data, S + 20) + 16);
+      Exit;
+    end;
+    S := S + 40;
+  end;
+end;
+
+{ The CPU a program runs as, from its PE header : 'x64', 'x86' or ''. A .NET
+  program built for any CPU (AdiIRC) runs 64-bit : this setup is 64-bit only }
 function ExeMachine(Path: String): String;
 var
   Data: AnsiString;
-  PE, Machine: Integer;
+  PE, Machine, Flags: Integer;
 begin
   Result := '';
   if not LoadStringFromFile(Path, Data) or (Length(Data) < $40) then
     Exit;
-  PE := Ord(Data[$3D]) + Ord(Data[$3E]) * 256 + Ord(Data[$3F]) * 65536;
-  if Length(Data) < PE + 6 then
-    Exit;
-  Machine := Ord(Data[PE + 5]) + Ord(Data[PE + 6]) * 256;
+  PE := U32(Data, $3C);
+  Machine := U16(Data, PE + 4);
   if Machine = $8664 then
     Result := 'x64'
   else if Machine = $14C then
+  begin
     Result := 'x86';
+    { ILONLY, without 32BITREQUIRED / 32BITPREFERRED }
+    Flags := ClrFlags(Data, PE);
+    if (Flags > 0) and ((Flags and 1) <> 0) and ((Flags and $20002) = 0) then
+      Result := 'x64';
+  end;
 end;
 
 { Exe in a folder, if it's there }
@@ -126,20 +188,30 @@ function FromUninstall(Root: Integer; Name, Exe: String): String;
 var
   Names: TArrayOfString;
   I: Integer;
-  Display, Loc: String;
+  Display, Loc, Key: String;
 begin
   Result := '';
   if not RegGetSubkeyNames(Root, UninstallKey, Names) then
     Exit;
   for I := 0 to GetArrayLength(Names) - 1 do
-    if RegQueryStringValue(Root, UninstallKey + '\' + Names[I], 'DisplayName', Display) and
-       (Pos(Lowercase(Name), Lowercase(Display)) = 1) and
-       RegQueryStringValue(Root, UninstallKey + '\' + Names[I], 'InstallLocation', Loc) then
+  begin
+    Key := UninstallKey + '\' + Names[I];
+    if RegQueryStringValue(Root, Key, 'DisplayName', Display) and
+       (Pos(Lowercase(Name), Lowercase(Display)) = 1) then
     begin
-      Result := ExeIn(Loc, Exe);
+      if RegQueryStringValue(Root, Key, 'InstallLocation', Loc) then
+        Result := ExeIn(Loc, Exe);
+      { Some (AdiIRC) leave InstallLocation empty : "<exe>,0" in DisplayIcon }
+      if (Result = '') and RegQueryStringValue(Root, Key, 'DisplayIcon', Loc) then
+      begin
+        if Pos(',', Loc) > 0 then
+          Loc := Copy(Loc, 1, Pos(',', Loc) - 1);
+        Result := ExeIn(ExtractFilePath(RemoveQuotes(Loc)), Exe);
+      end;
       if Result <> '' then
         Exit;
     end;
+  end;
 end;
 
 { Where's a client's program ? '' if it doesn't seem to be installed }
@@ -160,6 +232,21 @@ begin
   Result := ExpandConstant('{userappdata}\mIRC');
   if not FileExists(Result + '\mirc.ini') and FileExists(ExtractFilePath(Exe) + 'mirc.ini') then
     Result := RemoveBackslash(ExtractFilePath(Exe));
+end;
+
+{ AdiIRC keeps its settings and scripts in %LOCALAPPDATA%\AdiIRC, or next to
+  AdiIRC.exe for a portable copy (outside Program Files, whose config.ini is
+  only the defaults) }
+function FindAdiDir(Exe: String): String;
+var
+  ExeDir: String;
+begin
+  Result := ExpandConstant('{localappdata}\AdiIRC');
+  ExeDir := RemoveBackslash(ExtractFilePath(Exe));
+  if not FileExists(Result + '\config.ini') and FileExists(ExeDir + '\config.ini') and
+     (Pos(Lowercase(ExpandConstant('{commonpf64}')), Lowercase(ExeDir)) <> 1) and
+     (Pos(Lowercase(ExpandConstant('{commonpf32}')), Lowercase(ExeDir)) <> 1) then
+    Result := ExeDir;
 end;
 
 { Is a program running ? (by its exe name) }
@@ -199,6 +286,26 @@ begin
   Result := WantMirc and (MircMachine = 'x86');
 end;
 
+function WantAdi: Boolean;
+begin
+  Result := (AdiIndex >= 0) and ClientsPage.Values[AdiIndex];
+end;
+
+function WantAdi64: Boolean;
+begin
+  Result := WantAdi and (AdiMachine = 'x64');
+end;
+
+function WantAdi32: Boolean;
+begin
+  Result := WantAdi and (AdiMachine = 'x86');
+end;
+
+function AdiCwirc(Param: String): String;
+begin
+  Result := AdiDir + '\cwirc';
+end;
+
 function HexChatAddons(Param: String): String;
 begin
   Result := ExpandConstant('{userappdata}\HexChat\addons');
@@ -209,9 +316,9 @@ begin
   Result := MircDir + '\cwirc';
 end;
 
-{ ---- mirc.ini : the [rfiles] section lists the scripts mIRC loads, as
-  n0=..., n1=... The file is edited as bytes, to keep whatever else is in
-  it as it is. ---- }
+{ ---- The scripts the clients load : mirc.ini's [rfiles] section, AdiIRC's
+  config.ini [Scripts], as n0=..., n1=... The files are edited as bytes, to
+  keep whatever else is in them as it is. ---- }
 
 { Split text into lines, without their line ends }
 procedure SplitLines(Text: AnsiString; var Lines: TAnsiLines);
@@ -250,17 +357,17 @@ begin
 end;
 
 { Is this an "nN=<our script>" line ? }
-function IsOurScript(Line: String): Boolean;
+function IsOurScript(Line, Script: String): Boolean;
 var
   P: Integer;
 begin
   P := Pos('=', Line);
   Result := (P > 1) and (Lowercase(Line[1]) = 'n') and
-    (CompareText(Trim(Copy(Line, P + 1, Length(Line))), MircScript) = 0);
+    (CompareText(Trim(Copy(Line, P + 1, Length(Line))), Script) = 0);
 end;
 
-{ Add the script to mirc.ini's [rfiles], unless it's there already }
-procedure AddMircScript(Ini: String);
+{ Add the script to an .ini's section, unless it's there already }
+procedure AddScript(Ini, SectionName, Script: String);
 var
   Text: AnsiString;
   Lines, Kept: TAnsiLines;
@@ -283,7 +390,7 @@ begin
     begin
       if Section >= 0 then
         Break;
-      if CompareText(Line, '[rfiles]') = 0 then
+      if CompareText(Line, SectionName) = 0 then
       begin
         Section := I;
         Last := I;
@@ -291,9 +398,9 @@ begin
     end
     else if Section >= 0 then
     begin
-      if IsOurScript(Line) then
+      if IsOurScript(Line, Script) then
       begin
-        Log('mirc.ini already loads ' + MircScript);
+        Log(Ini + ' already loads ' + Script);
         Exit;
       end;
       P := Pos('=', Line);
@@ -308,10 +415,10 @@ begin
 
   if Section < 0 then
   begin
-    { No [rfiles] yet : add it at the end }
+    { No such section yet : add it at the end }
     SetArrayLength(Lines, N + 2);
-    Lines[N] := '[rfiles]';
-    Lines[N + 1] := 'n0=' + MircScript;
+    Lines[N] := SectionName;
+    Lines[N + 1] := 'n0=' + Script;
   end
   else
   begin
@@ -324,7 +431,7 @@ begin
       J := J + 1;
       if I = Last then
       begin
-        Kept[J] := 'n' + IntToStr(Highest + 1) + '=' + MircScript;
+        Kept[J] := 'n' + IntToStr(Highest + 1) + '=' + Script;
         J := J + 1;
       end;
     end;
@@ -333,13 +440,13 @@ begin
 
   ForceDirectories(ExtractFilePath(Ini));
   if SaveStringToFile(Ini, JoinLines(Lines), False) then
-    Log('Added ' + MircScript + ' to ' + Ini)
+    Log('Added ' + Script + ' to ' + Ini)
   else
     Log('Could not write ' + Ini);
 end;
 
-{ Take the script out of mirc.ini's [rfiles] }
-procedure RemoveMircScript(Ini: String);
+{ Take the script out of an .ini }
+procedure RemoveScript(Ini, Script: String);
 var
   Text: AnsiString;
   Lines, Kept: TAnsiLines;
@@ -353,7 +460,7 @@ begin
   J := 0;
   Changed := False;
   for I := 0 to GetArrayLength(Lines) - 1 do
-    if IsOurScript(Trim(Lines[I])) then
+    if IsOurScript(Trim(Lines[I]), Script) then
       Changed := True
     else
     begin
@@ -431,12 +538,27 @@ begin
 #endif
   end;
 
-  if (HexChatExe = '') and (MircExe = '') then
+  AdiExe := FindClient('AdiIRC', 'AdiIRC', 'AdiIRC.exe');
+  if AdiExe <> '' then
+  begin
+    AdiMachine := ExeMachine(AdiExe);
+    AdiDir := FindAdiDir(AdiExe);
+    Log('AdiIRC found : ' + AdiExe + ' (runs ' + AdiMachine + '), settings in ' + AdiDir);
+#ifndef Mirc32Dir
+    if AdiMachine = 'x86' then
+    begin
+      Log('This setup has no 32-bit files for AdiIRC');
+      AdiExe := '';
+    end;
+#endif
+  end;
+
+  if (HexChatExe = '') and (MircExe = '') and (AdiExe = '') then
   begin
     SuppressibleMsgBox('No IRC client CWirc works with was found.' + #13#10#13#10 +
-      'CWirc is a plugin for HexChat (64-bit, https://hexchat.github.io) and ' +
-      'mIRC (https://www.mirc.com) : install one of them first, then run ' +
-      'this setup again.', mbError, MB_OK, IDOK);
+      'CWirc is a plugin for HexChat (64-bit, https://hexchat.github.io), ' +
+      'mIRC (https://www.mirc.com) and AdiIRC (https://adiirc.com) : install ' +
+      'one of them first, then run this setup again.', mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;
@@ -449,12 +571,16 @@ begin
     'click Next.', False, False);
   HexChatIndex := -1;
   MircIndex := -1;
+  AdiIndex := -1;
   if HexChatExe <> '' then
     HexChatIndex := ClientsPage.Add('HexChat  (' + HexChatExe + ')');
   if MircExe <> '' then
     MircIndex := ClientsPage.Add('mIRC  (' + MircExe + ')');
+  if AdiExe <> '' then
+    AdiIndex := ClientsPage.Add('AdiIRC  (' + AdiExe + ')');
   if HexChatIndex >= 0 then ClientsPage.Values[HexChatIndex] := True;
   if MircIndex >= 0 then ClientsPage.Values[MircIndex] := True;
+  if AdiIndex >= 0 then ClientsPage.Values[AdiIndex] := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -462,7 +588,7 @@ begin
   Result := True;
   if CurPageID = ClientsPage.ID then
   begin
-    if not WantHexChat and not WantMirc then
+    if not WantHexChat and not WantMirc and not WantAdi then
     begin
       MsgBox('Pick at least one IRC client.', mbError, MB_OK);
       Result := False;
@@ -473,6 +599,8 @@ begin
       Result := WaitForClose('hexchat.exe', 'HexChat');
     if Result and WantMirc then
       Result := WaitForClose('mirc.exe', 'mIRC');
+    if Result and WantAdi then
+      Result := WaitForClose('AdiIRC.exe', 'AdiIRC');
   end;
 end;
 
@@ -483,7 +611,8 @@ begin
   Result := '';
   if not (WaitForClose('cwirc_frontend.exe', 'The CWirc control panel') and
       (not WantHexChat or WaitForClose('hexchat.exe', 'HexChat')) and
-      (not WantMirc or WaitForClose('mirc.exe', 'mIRC'))) then
+      (not WantMirc or WaitForClose('mirc.exe', 'mIRC')) and
+      (not WantAdi or WaitForClose('AdiIRC.exe', 'AdiIRC'))) then
     Result := 'Close the IRC clients and the CWirc control panel, then run the setup again.';
 end;
 
@@ -493,11 +622,29 @@ begin
   begin
     if WantMirc then
     begin
-      AddMircScript(MircDir + '\mirc.ini');
+      AddScript(MircDir + '\mirc.ini', '[rfiles]', MircScript);
       { Where the uninstaller finds it }
       ForceDirectories(ExpandConstant('{userappdata}\CWirc\uninstall'));
       SaveStringToFile(ExpandConstant('{userappdata}\CWirc\uninstall\mircdir.txt'),
         MircDir, False);
+    end;
+    if WantAdi then
+    begin
+      { A config.ini of our own would look like AdiIRC had been set up :
+        without one (AdiIRC never started), the script is loaded by hand }
+      if FileExists(AdiDir + '\config.ini') then
+        AddScript(AdiDir + '\config.ini', '[Scripts]', AdiScript)
+      else
+      begin
+        Log('No ' + AdiDir + '\config.ini : AdiIRC never started');
+        if not WizardSilent then
+          MsgBox('AdiIRC hasn''t been started yet : start it, then type' + #13#10#13#10 +
+            '/load -rs ' + AdiDir + '\cwirc\cwirc.mrc' + #13#10#13#10 +
+            'to load CWirc.', mbInformation, MB_OK);
+      end;
+      ForceDirectories(ExpandConstant('{userappdata}\CWirc\uninstall'));
+      SaveStringToFile(ExpandConstant('{userappdata}\CWirc\uninstall\adiircdir.txt'),
+        AdiDir, False);
     end;
   end;
 end;
@@ -507,21 +654,30 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := WaitForClose('cwirc_frontend.exe', 'The CWirc control panel') and
-    WaitForClose('hexchat.exe', 'HexChat') and WaitForClose('mirc.exe', 'mIRC');
+    WaitForClose('hexchat.exe', 'HexChat') and WaitForClose('mirc.exe', 'mIRC') and
+    WaitForClose('AdiIRC.exe', 'AdiIRC');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Dir: AnsiString;
 begin
-  { Before the files go : take the script out of mirc.ini }
+  { Before the files go : take the script out of mirc.ini, AdiIRC's config.ini }
   if CurUninstallStep = usUninstall then
+  begin
     if LoadStringFromFile(ExpandConstant('{userappdata}\CWirc\uninstall\mircdir.txt'), Dir) then
     begin
       UninstallMircDir := Trim(Dir);
-      RemoveMircScript(UninstallMircDir + '\mirc.ini');
+      RemoveScript(UninstallMircDir + '\mirc.ini', MircScript);
       DeleteFile(ExpandConstant('{userappdata}\CWirc\uninstall\mircdir.txt'));
     end;
+    if LoadStringFromFile(ExpandConstant('{userappdata}\CWirc\uninstall\adiircdir.txt'), Dir) then
+    begin
+      UninstallAdiDir := Trim(Dir);
+      RemoveScript(UninstallAdiDir + '\config.ini', AdiScript);
+      DeleteFile(ExpandConstant('{userappdata}\CWirc\uninstall\adiircdir.txt'));
+    end;
+  end;
 
   { After : the folders, if empty }
   if CurUninstallStep = usPostUninstall then
@@ -531,6 +687,12 @@ begin
       RemoveDir(UninstallMircDir + '\cwirc\extensions');
       RemoveDir(UninstallMircDir + '\cwirc\doc');
       RemoveDir(UninstallMircDir + '\cwirc');
+    end;
+    if UninstallAdiDir <> '' then
+    begin
+      RemoveDir(UninstallAdiDir + '\cwirc\extensions');
+      RemoveDir(UninstallAdiDir + '\cwirc\doc');
+      RemoveDir(UninstallAdiDir + '\cwirc');
     end;
     RemoveDir(ExpandConstant('{userappdata}\CWirc\uninstall'));
   end;

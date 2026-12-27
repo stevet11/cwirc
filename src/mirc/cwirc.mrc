@@ -43,7 +43,8 @@ alias -l cwirc.hdr {
 }
 
 alias -l cwirc.start {
-  if ($version < 7) { echo -s CWirc needs mIRC 7 or later | return }
+  ; $version is AdiIRC's own there ($adiircexe is $null in mIRC)
+  if (!$adiircexe) && ($version < 7) { echo -s CWirc needs mIRC 7 or later | return }
   .timercwirc -mho 0 10 cwirc.tick
   cwirc.tick
 }

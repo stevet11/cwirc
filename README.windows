@@ -1,8 +1,12 @@
-CWirc for HexChat on Windows
-============================
+CWirc on Windows : HexChat, mIRC and AdiIRC
+===========================================
 
-CWirc runs on 64-bit Windows 10 and 11 with the 64-bit HexChat (2.16.x).
-The plugin is built for x64 only, which is what current HexChat is.
+CWirc runs on 64-bit Windows 10 and 11, as a plugin for :
+- HexChat 2.16.x, 64-bit (the plugin is built for x64 only, which is what
+  current HexChat is) ;
+- mIRC 7 (32-bit, as mIRC is, or 64-bit) : a DLL plus a script ;
+- AdiIRC 4 : the same DLL and script as mIRC. AdiIRC is a .NET program and
+  runs 64-bit on 64-bit Windows, so it takes the 64-bit DLL.
 
 What's different from Linux
 ---------------------------
@@ -20,12 +24,14 @@ What's different from Linux
 
 Installing
 ----------
-Close HexChat and run CWirc-<version>-setup.exe. It checks that 64-bit
-HexChat is installed, then puts the files into HexChat's per-user addons
-folder (no administrator rights needed). It can be uninstalled from
-Settings > Apps ; that leaves the settings (%APPDATA%\CWirc) alone.
+Close the IRC clients and run CWirc-<version>-setup.exe. It finds HexChat,
+mIRC and AdiIRC, asks which of them to install CWirc for, and puts the files
+in each client's own per-user folders (no administrator rights needed). For
+mIRC and AdiIRC it also adds the script to the scripts the client loads. It
+can be uninstalled from Settings > Apps ; that takes the script out again
+and leaves the settings (%APPDATA%\CWirc) alone.
 
-By hand : everything goes into %APPDATA%\HexChat\addons :
+By hand, HexChat : everything goes into %APPDATA%\HexChat\addons :
 
     addons\cwirc.dll                             the plugin (HexChat loads it)
     addons\cwirc\cwirc_frontend.exe              the control panel
@@ -36,6 +42,17 @@ i.e. copy the contents of the "addons" folder of a build into
 Scripts > Load, and pick cwirc.dll). The frontend must stay in the cwirc
 folder next to cwirc.dll : HexChat tries to load every DLL directly in
 addons, which is why it lives in a subfolder.
+
+By hand, mIRC and AdiIRC : copy the "mirc" folder of a build (32-bit for a
+32-bit mIRC, 64-bit otherwise) as a "cwirc" folder into the client's
+settings folder, %APPDATA%\mIRC or %LOCALAPPDATA%\AdiIRC :
+
+    cwirc\cwirc.dll                 the plugin (the script calls it)
+    cwirc\cwirc.mrc                 the script
+    cwirc\cwirc_frontend.exe        the control panel
+    cwirc\extensions\cw_practice.exe
+
+then, in the client : /load -rs <settings folder>\cwirc\cwirc.mrc
 
 No other runtime is needed : the programs are linked statically.
 
@@ -52,12 +69,18 @@ includes CMake and Ninja. From an "x64 Native Tools Command Prompt" :
     cmake --build build
     cmake --install build --prefix dist
 
-dist\addons then holds the files to copy into %APPDATA%\HexChat\addons.
+dist\addons then holds the files to copy into %APPDATA%\HexChat\addons,
+and dist\mirc the 64-bit mIRC / AdiIRC files. The 32-bit mIRC files come from
+the same steps in an "x86 Native Tools Command Prompt", into other folders
+(build-x86, dist-x86).
 
 With Inno Setup 6 installed (https://jrsoftware.org/isinfo.php), the
 installer is one more step ; it lands in build\CWirc-<version>-setup.exe :
 
     cmake --build build --target installer
+
+Configure build with -DCWIRC_MIRC32_DIR=<dist-x86>/mirc to put the 32-bit
+mIRC files in the installer too ; without them it skips a 32-bit mIRC.
 
 Testing without IRC
 -------------------
@@ -69,6 +92,10 @@ nick and checks what the decoder shows :
     build\cwirc_hostsim.exe dist\addons\cwirc.dll --send "VVV CQ DE PARIS K" ^
         --wpm 15 --loopback --expect "CQ DE PARIS K"
     build\cwirc_hostsim.exe dist\addons\cwirc.dll --extension cw_practice
+    build\cwirc_hostsim.exe dist\mirc\cwirc.dll --mirc --send "VVV CQ DE PARIS K" ^
+        --wpm 15 --loopback --expect "CQ DE PARIS K"
+
+(--mirc calls the DLL the way the mIRC / AdiIRC script does.)
 
 It exits with status 0 when every check passed. (The decoder needs a few
 characters to lock onto the speed, hence the VVV.)

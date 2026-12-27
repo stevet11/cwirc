@@ -157,7 +157,7 @@ clean:
 
 ########## RELEASE ONLY SECTION ################################################
 SRCFILES=	COPYING Changelog Makefile CMakeLists.txt README LISEZMOI	\
-		RELEASE_NOTES README.hexchat README.windows README.usbkey FRAME_FORMAT.md	\
+		RELEASE_NOTES README.hexchat README.windows README.usbkey FRAME_FORMAT.md installer/cwirc.iss	\
 		schematics/rs232_key_connection.jpg			\
 		schematics/cw_oscillator.jpg				\
 		src hexchat/hexchat-plugin.h practice/cw_practice.c	\

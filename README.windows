@@ -20,8 +20,12 @@ What's different from Linux
 
 Installing
 ----------
-Everything goes into HexChat's per-user addons folder,
-%APPDATA%\HexChat\addons :
+Close HexChat and run CWirc-<version>-setup.exe. It checks that 64-bit
+HexChat is installed, then puts the files into HexChat's per-user addons
+folder (no administrator rights needed). It can be uninstalled from
+Settings > Apps ; that leaves the settings (%APPDATA%\CWirc) alone.
+
+By hand : everything goes into %APPDATA%\HexChat\addons :
 
     addons\cwirc.dll                             the plugin (HexChat loads it)
     addons\cwirc\cwirc_frontend.exe              the control panel
@@ -49,6 +53,11 @@ includes CMake and Ninja. From an "x64 Native Tools Command Prompt" :
     cmake --install build --prefix dist
 
 dist\addons then holds the files to copy into %APPDATA%\HexChat\addons.
+
+With Inno Setup 6 installed (https://jrsoftware.org/isinfo.php), the
+installer is one more step ; it lands in build\CWirc-<version>-setup.exe :
+
+    cmake --build build --target installer
 
 Testing without IRC
 -------------------

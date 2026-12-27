@@ -133,6 +133,28 @@ else()
   install(TARGETS cw_practice DESTINATION ${CMAKE_INSTALL_LIBDIR}/cwirc/extensions)
 endif()
 
+# ---- Windows installer (Inno Setup 6) : "cmake --build build --target installer"
+#      makes CWirc-<version>-setup.exe in the build folder
+if(WIN32)
+  find_program(ISCC_EXE ISCC
+    PATHS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{ProgramFiles}/Inno Setup 6"
+          "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
+  if(ISCC_EXE)
+    set(STAGE ${CMAKE_BINARY_DIR}/installer-stage)
+    add_custom_target(installer
+      COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --prefix ${STAGE}
+              --config $<CONFIG>
+      COMMAND ${ISCC_EXE} /Q /DAppVersion=${PROJECT_VERSION}
+              /DSrcDir=${CMAKE_SOURCE_DIR} /DDistDir=${STAGE}
+              /DOutDir=${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/installer/cwirc.iss
+      DEPENDS cwirc ${FRONTEND} cw_practice
+      COMMENT "Making the CWirc installer"
+      VERBATIM)
+  else()
+    message(STATUS "Inno Setup 6 (ISCC) not found : no installer target")
+  endif()
+endif()
+
 # ---- Test host : loads the plugin like HexChat does (see tests/hostsim.c)
 option(CWIRC_BUILD_TESTS "Build the plugin test host" ON)
 if(CWIRC_BUILD_TESTS)

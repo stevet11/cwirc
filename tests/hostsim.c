@@ -85,6 +85,8 @@ static int nb_frames;
 static int failures;
 static const char *channel="#cwtest";
 static int server_tab=0;	/* --server-tab : the window is a server tab */
+static int null_sound=0;	/* --null-sound : CWirc settings of our own,
+				   with the "null" sound device */
 static int nb_msgs;		/* MSG commands, to any target */
 
 
@@ -776,7 +778,8 @@ int main(int argc,char *argv[])
   {
     fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
 	"[--loopback] [--expect TEXT]\n"
-	"Windows : [--mirc] [--server-tab] [--extension NAME] [--sendinput] "
+	"Windows : [--mirc] [--server-tab] [--null-sound] [--extension NAME] "
+	"[--sendinput] "
 	"[--timing post|input|usbkey]\n"
 	"Linux : [--timing fifo:PATH]\n",
 	argv[0]);
@@ -794,6 +797,7 @@ int main(int argc,char *argv[])
     else if(!strcmp(argv[i],"--sendinput")) key_mode=KEY_INPUT;
     else if(!strcmp(argv[i],"--mirc")) mirc_mode=1;
     else if(!strcmp(argv[i],"--server-tab")) server_tab=1;
+    else if(!strcmp(argv[i],"--null-sound")) null_sound=1;
     else if(!strcmp(argv[i],"--timing") && i+1<argc)
     {
       timing=1;
@@ -833,6 +837,31 @@ int main(int argc,char *argv[])
      status window is "Status Window" */
   if(server_tab)
     channel=mirc_mode?"Status Window":"irc.test";
+
+  /* No sound device (CI machines) : CWirc's settings go in a folder of our
+     own, %TEMP%\cwirc-hostsim\CWirc\cwircrc, set to the "null" device. The
+     frontend inherits APPDATA. */
+  if(null_sound)
+  {
+    char dir[MAX_PATH],rc[MAX_PATH+32];
+    FILE *f;
+
+    GetTempPathA(sizeof(dir),dir);
+    strncat(dir,"cwirc-hostsim",sizeof(dir)-strlen(dir)-1);
+    CreateDirectoryA(dir,NULL);
+    SetEnvironmentVariableA("APPDATA",dir);
+    snprintf(rc,sizeof(rc),"%s\\CWirc",dir);
+    CreateDirectoryA(rc,NULL);
+    strncat(rc,"\\cwircrc",sizeof(rc)-strlen(rc)-1);
+    if((f=fopen(rc,"w"))==NULL)
+    {
+      fprintf(stderr,"cannot write %s\n",rc);
+      return(2);
+    }
+    fprintf(f,"snddev=null\n");
+    fclose(f);
+    printf("settings : %s (null sound device)\n",rc);
+  }
 
   if((lib=LoadLibraryA(argv[1]))==NULL)
   {

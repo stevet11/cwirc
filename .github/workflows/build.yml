@@ -73,15 +73,29 @@ jobs:
           cmake --build build --target installer
           Get-ChildItem build\CWirc-*-setup.exe
 
-      # The end-to-end test needs a sound device, which the runners may not
-      # have : it reports, but doesn't fail the build
+      # End to end, without IRC : the plugin, the control panel keyed with the
+      # mouse, the frames sent and decoded back. The runners have no sound
+      # device : --null-sound points CWirc at the "null" one
       - name: Test (plugin and control panel, without IRC)
-        continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
-          .\build\cwirc_hostsim.exe dist\addons\cwirc.dll --send "VVV CQ CQ DE PARIS K" --wpm 15 --loopback --expect "CQ CQ DE PARIS K"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\build-x86\cwirc_hostsim.exe dist-x86\mirc\cwirc.dll --mirc --send "VVV CQ CQ DE PARIS K" --wpm 15 --loopback --expect "CQ CQ DE PARIS K"
+          $send = @("--null-sound", "--send", "VVV CQ CQ DE PARIS K", "--wpm", "15", "--loopback", "--expect", "CQ CQ DE PARIS K")
+          $tests = @(
+            @("HexChat",                 ".\build\cwirc_hostsim.exe",     "dist\addons\cwirc.dll",   @()),
+            @("HexChat, server tab",     ".\build\cwirc_hostsim.exe",     "dist\addons\cwirc.dll",   @("--server-tab")),
+            @("mIRC 32-bit",             ".\build-x86\cwirc_hostsim.exe", "dist-x86\mirc\cwirc.dll", @("--mirc")),
+            @("mIRC/AdiIRC 64-bit",      ".\build\cwirc_hostsim.exe",     "dist\mirc\cwirc.dll",     @("--mirc")),
+            @("mIRC 64-bit, status",     ".\build\cwirc_hostsim.exe",     "dist\mirc\cwirc.dll",     @("--mirc", "--server-tab")))
+          $failed = @()
+          foreach ($t in $tests) {
+            "::group::$($t[0])"
+            $a = @($t[2]) + $t[3] + $send
+            & $t[1] @a
+            $rc = $LASTEXITCODE
+            "::endgroup::"
+            if ($rc) { "::error::$($t[0]) : exit code $rc"; $failed += $t[0] }
+          }
+          if ($failed) { throw "failed : $($failed -join ', ')" }
 
       - uses: actions/upload-artifact@v4
         with:

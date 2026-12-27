@@ -14,7 +14,8 @@ What's different from Linux
   settings as the GTK one.
 - Sound goes through the Windows audio system. The "Sound device" setting
   (I/O configuration tab) is "default" for the system's default output, or
-  pick a device from the list (a device number or part of its name works too).
+  pick a device from the list (a device number or part of its name works too),
+  or "null" for no sound.
 - A real key or sounder goes on a COM port : "COM1", "COM3" ... (USB serial
   adapters included ; the list shows the ports Windows knows). The wiring is
   the same as on Linux (see MANUAL and schematics/) : key contacts on
@@ -108,6 +109,12 @@ nick and checks what the decoder shows :
         --wpm 15 --loopback --expect "CQ DE PARIS K"
 
 (--mirc calls the DLL the way the mIRC / AdiIRC script does.)
+
+On a machine with no sound device, add --null-sound : hostsim then gives
+CWirc settings of its own (%TEMP%\cwirc-hostsim\CWirc\cwircrc, leaving
+yours alone) with the "null" sound device, which throws the sound away but
+keeps the timing. That's how GitHub Actions runs these tests. --server-tab
+checks that nothing is sent from a server tab or status window.
 
 It exits with status 0 when every check passed. (The decoder needs a few
 characters to lock onto the speed, hence the VVV.)

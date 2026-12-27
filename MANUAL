@@ -556,6 +556,9 @@ transmitted. Only other CWirc users can receive what you send.
       - Windows : "default" is the system's default output ; the list shows
         the other devices (a device number or part of a name works too).
 
+      - "null", on both : no sound at all, the sound is thrown away. For
+        testing, and machines without a sound device.
+
 
     2.5.7 - Serial device
 

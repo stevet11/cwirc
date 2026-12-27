@@ -13,6 +13,9 @@
      default      the Windows default output (follows the system setting)
      <number>     waveOut device number, 0 being the first device
      <text>       the first device whose name contains <text> (any case)
+     null         no sound : it's thrown away (the timer still paces the
+                  loop, so the timing is the same). For tests, and machines
+                  with no sound device
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details
@@ -43,6 +46,7 @@ static int head;		/* Oldest queued block */
 static int inflight;		/* Blocks queued in the device */
 static int fill;		/* Frames in the block being filled */
 static long underruns,drops;
+static int null_device;		/* "null" : no sound device */
 static char errmsg[512];
 
 
@@ -121,6 +125,10 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
   MMRESULT r;
   UINT dev;
   int i;
+
+  null_device=!_stricmp(device,"null");
+  if(null_device)
+    return(NULL);
 
   if(find_device(device,&dev))
   {
@@ -249,6 +257,8 @@ int cwirc_snd_write(const T_S16 *frames,int nframes)
 {
   int done=0,n,cur;
 
+  if(null_device)
+    return(nframes);
   if(wo==NULL)
     return(-1);
 
@@ -281,6 +291,11 @@ void cwirc_snd_close(void)
 {
   int i;
 
+  if(null_device)
+  {
+    null_device=0;
+    return;
+  }
   if(getenv("CWIRC_SND_DEBUG"))
     fprintf(stderr,"sound : %ld underruns, %ld blocks dropped\n",underruns,
 	drops);

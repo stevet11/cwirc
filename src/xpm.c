@@ -1,5 +1,5 @@
-/* CWirc - minimal XPM decoder, so the Windows GUI can use the same images
-   as the GTK one.
+/* CWirc - minimal XPM decoder, shared by the GTK and Windows GUIs, so they
+   don't depend on an XPM loader (newer gdk-pixbuf versions drop theirs).
    (c) Steve Thielemann KX4XD - 2026
 
    Handles what CWirc's images use : 1 or 2 characters per
@@ -8,7 +8,6 @@
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details
 */
-#include <windows.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -49,28 +48,20 @@ static long parse_color(const char *s)
 
 
 
-HBITMAP cwirc_xpm_to_bitmap(char **xpm,COLORREF transparent,int *width,
-	int *height)
+uint32_t *cwirc_xpm_decode(char **xpm,int *width,int *height)
 {
   int w,h,nc,cpp,i,x,y,key;
-  long *table;
-  long rgb,bg;
+  uint32_t *table,*pixels;
+  long rgb;
   const char *line,*p;
-  BITMAPINFO bi;
-  DWORD *bits;
-  HBITMAP bmp;
 
   if(sscanf(xpm[0],"%d %d %d %d",&w,&h,&nc,&cpp)!=4 || cpp<1 || cpp>2 ||
-	w<=0 || h<=0)
+	w<=0 || h<=0 || nc<=0)
     return(NULL);
 
-  bg=((long)GetRValue(transparent)<<16)|(GetGValue(transparent)<<8)|
-	GetBValue(transparent);
-
-  if((table=malloc(sizeof(long)*(cpp==1?256:65536)))==NULL)
+  /* Undefined colors are transparent */
+  if((table=calloc(cpp==1?256:65536,sizeof(uint32_t)))==NULL)
     return(NULL);
-  for(i=0;i<(cpp==1?256:65536);i++)
-    table[i]=bg;
 
   /* Color table */
   for(i=0;i<nc;i++)
@@ -80,29 +71,19 @@ HBITMAP cwirc_xpm_to_bitmap(char **xpm,COLORREF transparent,int *width,
 	((unsigned char)line[0]<<8)|(unsigned char)line[1];
 
     /* Find the "c" visual and its value */
-    rgb=bg;
+    rgb=-1;
     for(p=line+cpp;*p;p++)
       if((p[0]=='c') && (p[-1]==' ' || p[-1]=='\t') &&
 	(p[1]==' ' || p[1]=='\t'))
       {
         for(p++;*p==' ' || *p=='\t';p++);
-        if((rgb=parse_color(p))==-1)
-          rgb=bg;
+        rgb=parse_color(p);
         break;
       }
-    table[key]=rgb;
+    table[key]=rgb==-1?0:0xFF000000u|(uint32_t)rgb;
   }
 
-  /* Top-down 32-bit DIB */
-  memset(&bi,0,sizeof(bi));
-  bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-  bi.bmiHeader.biWidth=w;
-  bi.bmiHeader.biHeight=-h;
-  bi.bmiHeader.biPlanes=1;
-  bi.bmiHeader.biBitCount=32;
-  bi.bmiHeader.biCompression=BI_RGB;
-  if((bmp=CreateDIBSection(NULL,&bi,DIB_RGB_COLORS,(void **)&bits,NULL,0))
-	==NULL)
+  if((pixels=malloc(sizeof(uint32_t)*w*h))==NULL)
   {
     free(table);
     return(NULL);
@@ -115,12 +96,12 @@ HBITMAP cwirc_xpm_to_bitmap(char **xpm,COLORREF transparent,int *width,
     {
       key=cpp==1?(unsigned char)line[x]:
 	((unsigned char)line[x*2]<<8)|(unsigned char)line[x*2+1];
-      bits[y*w+x]=(DWORD)table[key];
+      pixels[y*w+x]=table[key];
     }
   }
 
   free(table);
   *width=w;
   *height=h;
-  return(bmp);
+  return(pixels);
 }

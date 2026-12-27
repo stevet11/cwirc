@@ -72,7 +72,8 @@ FRONTEND_SRCS=		$(SRC)/frontend.c				\
 			$(SRC)/posix/serial_posix.c			\
 			$(SRC)/posix/timer_posix.c			\
 			$(SRC)/posix/usbkey_evdev.c			\
-			$(SRC)/posix/gui_gtk.c
+			$(SRC)/posix/gui_gtk.c			\
+			$(SRC)/xpm.c
 
 PRACTICE_SRCS=		practice/cw_practice.c				\
 			$(SRC)/posix/ipc_sysv.c				\

@@ -73,7 +73,7 @@ if(WIN32)
   set(PLATFORM_SRCS ${SRC}/win32/platform_win32.c ${SRC}/win32/ipc_win32.c)
   set(IO_SRCS ${SRC}/win32/sound_winmm.c ${SRC}/win32/serial_win32.c
               ${SRC}/win32/timer_win32.c ${SRC}/win32/usbkey_rawinput.c)
-  set(GUI_SRCS ${SRC}/win32/gui_win32.c ${SRC}/win32/xpm.c)
+  set(GUI_SRCS ${SRC}/win32/gui_win32.c ${SRC}/xpm.c)
   set(PLATFORM_LIBS winmm)
 else()
   find_package(PkgConfig REQUIRED)
@@ -82,7 +82,7 @@ else()
   set(PLATFORM_SRCS ${SRC}/posix/platform_posix.c ${SRC}/posix/ipc_sysv.c)
   set(IO_SRCS ${SRC}/posix/sound_alsa.c ${SRC}/posix/serial_posix.c
               ${SRC}/posix/timer_posix.c ${SRC}/posix/usbkey_evdev.c)
-  set(GUI_SRCS ${SRC}/posix/gui_gtk.c)
+  set(GUI_SRCS ${SRC}/posix/gui_gtk.c ${SRC}/xpm.c)
   set(PLATFORM_LIBS m)
 endif()
 

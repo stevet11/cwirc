@@ -165,6 +165,8 @@ static void timeout(void);
 static void error_popup(const char *message);
 static void calculate_smeter_needle_coordinates(int value,T_U8 *x1,T_U8 *y1,
 	T_U8 *x2,T_U8 *y2);
+static HBITMAP cwirc_xpm_to_bitmap(char **xpm,COLORREF transparent,
+	int *width,int *height);
 
 
 
@@ -1421,6 +1423,50 @@ static void command(int id,int code,HWND ctl)
     personal_info_save();
     break;
   }
+}
+
+
+
+/* Decode an XPM image into a 32-bit DIB : transparent pixels get the given
+   color. Return NULL on error. */
+static HBITMAP cwirc_xpm_to_bitmap(char **xpm,COLORREF transparent,
+	int *width,int *height)
+{
+  BITMAPINFO bi;
+  uint32_t *pixels;
+  DWORD *bits;
+  DWORD bg;
+  HBITMAP bmp;
+  int w,h,i;
+
+  if((pixels=cwirc_xpm_decode(xpm,&w,&h))==NULL)
+    return(NULL);
+
+  /* Top-down 32-bit DIB */
+  memset(&bi,0,sizeof(bi));
+  bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+  bi.bmiHeader.biWidth=w;
+  bi.bmiHeader.biHeight=-h;
+  bi.bmiHeader.biPlanes=1;
+  bi.bmiHeader.biBitCount=32;
+  bi.bmiHeader.biCompression=BI_RGB;
+  if((bmp=CreateDIBSection(NULL,&bi,DIB_RGB_COLORS,(void **)&bits,NULL,0))
+	==NULL)
+  {
+    free(pixels);
+    return(NULL);
+  }
+
+  /* The DIB's pixels are 0x00RRGGBB, like ours without the alpha */
+  bg=((DWORD)GetRValue(transparent)<<16)|(GetGValue(transparent)<<8)|
+	GetBValue(transparent);
+  for(i=0;i<w*h;i++)
+    bits[i]=pixels[i]>>24?pixels[i]&0xFFFFFF:bg;
+
+  free(pixels);
+  *width=w;
+  *height=h;
+  return(bmp);
 }
 
 

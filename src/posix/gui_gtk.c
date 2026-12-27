@@ -30,6 +30,7 @@
 #include "ipc.h"
 #include "platform.h"
 #include "iodev.h"
+#include "xpm.h"
 #include "smeter.xpm"
 #include "sidetone.xpm"
 #include "straightkey.xpm"
@@ -180,6 +181,7 @@ static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev,
 static void calculate_smeter_needle_coordinates(int value,T_U8 *x1,T_U8 *y1,
 	T_U8 *x2,T_U8 *y2);
 static void error_popup(char *message);
+static GdkPixbuf *pixbuf_from_xpm(char **xpm);
 static void grid_attach(GtkWidget *grid,GtkWidget *child,int left,int right,
 	int top,int bottom,int xoptions,int yoptions,int xpadding,int ypadding);
 static GtkWidget *align_new(float xalign,float yalign,float xscale,
@@ -234,17 +236,15 @@ int cwirc_ui(int ext_shmid)
   gtk_window_set_title(GTK_WINDOW(wd),"CWirc");
 
   /* Create the S-meter and "sidetone" pixbufs, and the needle's color */
-  smeter_bg_pixbuf=gdk_pixbuf_new_from_xpm_data((const char **)smeter_xpm);
-  sidetone_bg_pixbuf=gdk_pixbuf_new_from_xpm_data((const char **)sidetone_xpm);
+  smeter_bg_pixbuf=pixbuf_from_xpm(smeter_xpm);
+  sidetone_bg_pixbuf=pixbuf_from_xpm(sidetone_xpm);
   smeter_width=gdk_pixbuf_get_width(smeter_bg_pixbuf);
   smeter_height=gdk_pixbuf_get_height(smeter_bg_pixbuf);
   gdk_rgba_parse(&smeter_needle_color,SMETER_NEEDLE_COLOR);
 
   /* Create the "straight key icon" and "iambic key icon" pixbufs */
-  straightkey_bg_pixbuf=gdk_pixbuf_new_from_xpm_data(
-		(const char **)straightkey_xpm);
-  iambickey_bg_pixbuf=gdk_pixbuf_new_from_xpm_data(
-		(const char **)iambickey_xpm);
+  straightkey_bg_pixbuf=pixbuf_from_xpm(straightkey_xpm);
+  iambickey_bg_pixbuf=pixbuf_from_xpm(iambickey_xpm);
   morsekey_width=gdk_pixbuf_get_width(straightkey_bg_pixbuf);
   morsekey_height=gdk_pixbuf_get_height(straightkey_bg_pixbuf);
 
@@ -1941,6 +1941,39 @@ static void align_add(GtkWidget *align,GtkWidget *child)
   gtk_widget_set_valign(child,
 	GPOINTER_TO_INT(g_object_get_data(G_OBJECT(align),"cwirc-valign")));
   gtk_box_pack_start(GTK_BOX(align),child,TRUE,TRUE,0);
+}
+
+
+
+/* Make a pixbuf from one of our XPM images, with the shared decoder : newer
+   gdk-pixbuf versions don't load XPM anymore */
+static void free_pixels(guchar *pixels,gpointer data)
+{
+  g_free(pixels);
+}
+
+static GdkPixbuf *pixbuf_from_xpm(char **xpm)
+{
+  uint32_t *pixels;
+  guchar *rgba;
+  int w,h,i;
+
+  /* Our images are built in : only running out of memory can fail here */
+  if((pixels=cwirc_xpm_decode(xpm,&w,&h))==NULL)
+    g_error("CWirc : cannot decode a built-in image");
+
+  rgba=g_malloc((gsize)w*h*4);
+  for(i=0;i<w*h;i++)
+  {
+    rgba[i*4]=(pixels[i]>>16)&0xFF;
+    rgba[i*4+1]=(pixels[i]>>8)&0xFF;
+    rgba[i*4+2]=pixels[i]&0xFF;
+    rgba[i*4+3]=pixels[i]>>24;
+  }
+  free(pixels);
+
+  return(gdk_pixbuf_new_from_data(rgba,GDK_COLORSPACE_RGB,TRUE,8,w,h,w*4,
+	free_pixels,NULL));
 }
 
 

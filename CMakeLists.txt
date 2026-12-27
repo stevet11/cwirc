@@ -132,7 +132,10 @@ if(WIN32)
   target_link_libraries(cwirc_mirc PRIVATE cwirc_options ${PLATFORM_LIBS})
   set_target_properties(cwirc_mirc PROPERTIES PREFIX "" OUTPUT_NAME cwirc
       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc
-      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc)
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc
+      # Its cwirc.lib / cwirc.exp too : in the build folder, they'd clash
+      # with the HexChat plugin's when both link at once
+      ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mirc)
   add_dependencies(cwirc_mirc sounds)
 endif()
 

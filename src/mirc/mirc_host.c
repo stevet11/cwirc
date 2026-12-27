@@ -15,7 +15,11 @@
    the active window (where HexChat's find_context(NULL,NULL) points) :
 
      cid TAB target TAB server TAB active cid TAB active TAB active server
-     TAB my nick
+     TAB my nick TAB type TAB active type
+
+   The types are HexChat's window types (1 server/status, 2 channel, 3
+   query, 0 unknown : then they're guessed from the window's name). The
+   plugin only sends CW to channels and queries.
 
    The plugin never calls into mIRC : what it wants done goes into a queue,
    which the script empties with $dll(cwirc.dll,next,) after each call. Each
@@ -89,7 +93,7 @@ typedef struct
 #define MAX_HOOKS	32
 #define QUEUE_SIZE	128
 #define MAX_WORDS	32
-#define HEADER_FIELDS	7
+#define HEADER_FIELDS	9
 
 
 
@@ -99,6 +103,7 @@ struct context
   int cid;
   char target[FIELD_SIZE];
   char server[FIELD_SIZE];
+  int type;		/* HexChat window type, 0 : unknown */
 };
 
 enum {HOOK_COMMAND,HOOK_PRINT,HOOK_TIMER};
@@ -340,6 +345,7 @@ static hexchat_context *hexchat_find_context(hexchat_plugin *ph,
       ctx_found.cid=servers[i].cid;
       copy(ctx_found.server,servers[i].server,sizeof(ctx_found.server));
       copy(ctx_found.target,channel,sizeof(ctx_found.target));
+      ctx_found.type=0;
       return((hexchat_context *)&ctx_found);
     }
   return(NULL);
@@ -369,27 +375,76 @@ static const char *hexchat_get_info(hexchat_plugin *ph,const char *id)
   return(NULL);
 }
 
-/* No lists : the plugin only uses the DCC list, for DCC chats */
+/* One list : "channels", over the contexts the plugin can have, for the type
+   of their window (the plugin only sends CW to channels and queries). No
+   "dcc" list : mIRC's DCC chats aren't reachable this way. */
+struct _hexchat_list
+{
+  int next;
+};
+
+static struct context *const list_ctx[]={&ctx_call,&ctx_active,&ctx_found};
+#define LIST_SIZE (int)(sizeof(list_ctx)/sizeof(list_ctx[0]))
+static hexchat_list channels_list;
+
+/* HexChat's window types : 1 server (here : the status window, and mIRC's
+   other named windows, "Message Window" ... whose names have a space),
+   2 channel, 3 query, 4 custom (@window). The script says ; when it
+   couldn't, guess from the name */
+static int window_type(const struct context *ctx)
+{
+  if(ctx->type>0)
+    return(ctx->type);
+  if(!ctx->target[0] || strchr(ctx->target,' ')!=NULL)
+    return(1);
+  if(ctx->target[0]=='@')
+    return(4);
+  if(strchr("#&!+",ctx->target[0])!=NULL)
+    return(2);
+  return(3);
+}
+
 static hexchat_list *hexchat_list_get(hexchat_plugin *ph,const char *name)
 {
-  return(NULL);
+  if(strcmp(name,"channels"))
+    return(NULL);
+  channels_list.next=0;
+  return(&channels_list);
 }
 
 static int hexchat_list_next(hexchat_plugin *ph,hexchat_list *xlist)
 {
-  return(0);
+  if(xlist->next>=LIST_SIZE)
+    return(0);
+  xlist->next++;
+  return(1);
 }
 
 static const char *hexchat_list_str(hexchat_plugin *ph,hexchat_list *xlist,
 	const char *name)
 {
-  return("");
+  const struct context *ctx;
+
+  if(xlist->next<1)
+    return(NULL);
+  ctx=list_ctx[xlist->next-1];
+  if(!strcmp(name,"context"))
+    return((const char *)ctx);
+  if(!strcmp(name,"channel"))
+    return(ctx->target);
+  if(!strcmp(name,"server"))
+    return(ctx->server);
+  return(NULL);
 }
 
 static int hexchat_list_int(hexchat_plugin *ph,hexchat_list *xlist,
 	const char *name)
 {
-  return(0);
+  if(xlist->next<1)
+    return(-1);
+  if(!strcmp(name,"type"))
+    return(window_type(list_ctx[xlist->next-1]));
+  return(-1);
 }
 
 static void hexchat_list_free(hexchat_plugin *ph,hexchat_list *xlist)
@@ -439,6 +494,8 @@ static char **read_header(char **fields,int n)
   copy(ctx_active.target,fields[4],sizeof(ctx_active.target));
   copy(ctx_active.server,fields[5],sizeof(ctx_active.server));
   copy(my_nick,fields[6],sizeof(my_nick));
+  ctx_call.type=atoi(fields[7]);
+  ctx_active.type=atoi(fields[8]);
   learn_server(ctx_call.cid,ctx_call.server);
   learn_server(ctx_active.cid,ctx_active.server);
   ctx_current=&ctx_call;

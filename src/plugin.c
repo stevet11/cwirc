@@ -271,6 +271,25 @@ void disable_plugin(void)
 
 
 
+/* Is a context's window one CW can be sent to, i.e. a channel or a query ?
+   Not the server tab : its "channel" is the network's name, so the frames
+   would go to a nick of that name. (1 when the client can't tell.) */
+static int is_chat_context(hexchat_context *ctx)
+{
+  hexchat_list *list;
+  int type=-1;
+
+  if((list=hexchat_list_get(ph,"channels"))==NULL)
+    return(1);
+  while(type<0 && hexchat_list_next(ph,list))
+    if((hexchat_context *)hexchat_list_str(ph,list,"context")==ctx)
+      type=hexchat_list_int(ph,list,"type");
+  hexchat_list_free(ph,list);
+  return(type<0 || type==2 || type==3);	/* 2 : channel, 3 : query */
+}
+
+
+
 /* Receive messages from the IRC channel */
 static int msg_receive_cb(char *word[],void *userdata)
 {
@@ -375,6 +394,7 @@ static int msg_send_cb(void *userdata)
   T_BOOL do_dccchat;
   char *msgptr;
   static time_t last_error_tstamp=0,curtime;
+  static hexchat_context *warned_ctx=NULL;
   int i;
 
   /* Check if we have a message from the frontend */
@@ -414,8 +434,17 @@ static int msg_send_cb(void *userdata)
                channel name */
             if(locked_channel[0])
               dst=locked_channel;
-            else
+            else if(is_chat_context(ctx))
               dst=hexchat_get_info(ph,"channel");
+            else if(ctx!=warned_ctx)
+            {
+              /* Once each time the user keys from such a window */
+              hexchat_printf(ph,"CWirc: cw isn't sent from this window : "
+			"switch to a channel or a query.\n");
+              warned_ctx=ctx;
+            }
+            if(dst!=NULL)
+              warned_ctx=NULL;
           }
         }
         else	/* We failed to find the context */
@@ -595,6 +624,14 @@ static int cwlock_cb(char *word[], char *word_eol[], void *userdata)
     return(HEXCHAT_EAT_ALL);
   if(!hexchat_set_context(ph,ctx))
     return(HEXCHAT_EAT_ALL);
+
+  /* Only a channel or a query */
+  if(!is_chat_context(ctx))
+  {
+    hexchat_printf(ph,"CWirc: can only be locked onto a channel or a query.\n");
+    hexchat_set_context(ph,curr_ctx);
+    return(HEXCHAT_EAT_ALL);
+  }
 
   /* Find the current channel name */
   if((irc_info=hexchat_get_info(ph,"channel"))==NULL || !irc_info[0])

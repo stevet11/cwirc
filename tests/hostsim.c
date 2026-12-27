@@ -83,6 +83,8 @@ static char *frames[MAX_FRAMES];
 static int nb_frames;
 static int failures;
 static const char *channel="#cwtest";
+static int server_tab=0;	/* --server-tab : the window is a server tab */
+static int nb_msgs;		/* MSG commands, to any target */
 
 
 
@@ -202,6 +204,8 @@ void hexchat_command(hexchat_plugin *ph,const char *command)
 
   printf("[command] %s\n",command);
   fflush(stdout);
+  if(!strncmp(command,"MSG ",4))
+    nb_msgs++;
 
   /* "MSG #channel <frame>" : a frame going out */
   snprintf(prefix,sizeof(prefix),"MSG %s ",channel);
@@ -247,24 +251,40 @@ const char *hexchat_get_info(hexchat_plugin *ph,const char *id)
   return(NULL);
 }
 
+/* "channels" : our one window, a channel (type 2) or the server tab (1) */
+struct _hexchat_list
+{
+  int next;
+};
+static hexchat_list channels_list;
+
 hexchat_list *hexchat_list_get(hexchat_plugin *ph,const char *name)
 {
-  return(NULL);
+  if(strcmp(name,"channels"))
+    return(NULL);
+  channels_list.next=0;
+  return(&channels_list);
 }
 
 int hexchat_list_next(hexchat_plugin *ph,hexchat_list *xlist)
 {
-  return(0);
+  return(xlist->next++==0);
 }
 
 const char *hexchat_list_str(hexchat_plugin *ph,hexchat_list *xlist,
 	const char *name)
 {
+  if(!strcmp(name,"context"))
+    return((const char *)&plugin);
+  if(!strcmp(name,"channel"))
+    return(channel);
   return("");
 }
 
 int hexchat_list_int(hexchat_plugin *ph,hexchat_list *xlist,const char *name)
 {
+  if(!strcmp(name,"type"))
+    return(server_tab?1:2);
   return(0);
 }
 
@@ -293,16 +313,16 @@ static void (__stdcall *mirc_load)(MIRC_LOADINFO *);
 static int (__stdcall *mirc_unload)(int);
 static mirc_proc mirc_command,mirc_event,mirc_tick,mirc_next;
 
-/* Call a routine : header (connection 1, our channel, also the active window)
-   TAB args. Return the result, UTF-8 */
+/* Call a routine : header (connection 1, our channel, also the active window,
+   with its type as the script gives it) TAB args. Return the result, UTF-8 */
 static const char *mirc_call(mirc_proc proc,const char *args)
 {
   static wchar_t data[8192];
   static char result[8192];
   char in[8192];
 
-  snprintf(in,sizeof(in),"1\t%s\tirc.test\t1\t%s\tirc.test\tme%s%s",channel,
-	channel,args[0]?"\t":"",args);
+  snprintf(in,sizeof(in),"1\t%s\tirc.test\t1\t%s\tirc.test\tme\t%d\t%d%s%s",
+	channel,channel,server_tab?1:2,server_tab?1:2,args[0]?"\t":"",args);
   MultiByteToWideChar(CP_UTF8,0,in,-1,data,8192);
   proc(NULL,NULL,data,NULL,FALSE,FALSE);
   WideCharToMultiByte(CP_UTF8,0,data,-1,result,sizeof(result),NULL,NULL);
@@ -755,7 +775,7 @@ int main(int argc,char *argv[])
   {
     fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
 	"[--loopback] [--expect TEXT]\n"
-	"Windows : [--mirc] [--extension NAME] [--sendinput] "
+	"Windows : [--mirc] [--server-tab] [--extension NAME] [--sendinput] "
 	"[--timing post|input|usbkey]\n"
 	"Linux : [--timing fifo:PATH]\n",
 	argv[0]);
@@ -772,6 +792,7 @@ int main(int argc,char *argv[])
     else if(!strcmp(argv[i],"--extension") && i+1<argc) extension=argv[++i];
     else if(!strcmp(argv[i],"--sendinput")) key_mode=KEY_INPUT;
     else if(!strcmp(argv[i],"--mirc")) mirc_mode=1;
+    else if(!strcmp(argv[i],"--server-tab")) server_tab=1;
     else if(!strcmp(argv[i],"--timing") && i+1<argc)
     {
       timing=1;
@@ -807,6 +828,11 @@ int main(int argc,char *argv[])
   /* Load the plugin */
 #ifdef _WIN32
   timeBeginPeriod(1);
+  /* A server tab's "channel" is the network name in HexChat ; mIRC's
+     status window is "Status Window" */
+  if(server_tab)
+    channel=mirc_mode?"Status Window":"irc.test";
+
   if((lib=LoadLibraryA(argv[1]))==NULL)
   {
     fprintf(stderr,"cannot load %s (error %lu)\n",argv[1],GetLastError());
@@ -931,7 +957,18 @@ int main(int argc,char *argv[])
 
     /* Frames go out every 2s : wait for the last one */
     pump_until(NULL,3000);
-    check(nb_frames>0,"keying sends CW frames to the channel");
+    if(server_tab)
+    {
+      const char *warning="isn't sent from this window",*p;
+      int n=0;
+
+      for(p=logbuf;(p=strstr(p,warning))!=NULL;p+=strlen(warning))
+        n++;
+      check(nb_msgs==0,"nothing is sent from the server tab");
+      check(n==1,"the user is told, once");
+    }
+    else
+      check(nb_frames>0,"keying sends CW frames to the channel");
     for(i=0;i<nb_frames;i++)
       printf("TX %s\n",frames[i]);
   }

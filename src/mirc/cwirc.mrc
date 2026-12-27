@@ -36,10 +36,22 @@ ctcp *:CWIRC:*:{ noop $cwirc.event(CTCP Generic, $iif($chan, $chan, $nick), $nic
 alias -l cwirc.dll { return $scriptdir $+ cwirc.dll }
 
 ; The context header : the connection and window the call is about, then the
-; active window and my nick ($1 = connection id, $2 = window)
+; active window, my nick, and the two windows' types ($1 = connection id,
+; $2 = window)
 alias -l cwirc.hdr {
   var %t = $chr(9)
-  return $1 $+ %t $+ $2 $+ %t $+ $scid($1).server $+ %t $+ $activecid $+ %t $+ $active $+ %t $+ $scid($activecid).server $+ %t $+ $scid($activecid).me
+  return $1 $+ %t $+ $2 $+ %t $+ $scid($1).server $+ %t $+ $activecid $+ %t $+ $active $+ %t $+ $scid($activecid).server $+ %t $+ $scid($activecid).me $+ %t $+ $cwirc.wtype($2) $+ %t $+ $cwirc.wtype($active)
+}
+
+; A window's type, as HexChat numbers them : 1 server (status) and other
+; windows CW can't go to, 2 channel, 3 query or DCC chat, 0 unknown. CW is
+; only sent to 2 and 3 : the status window's name isn't a target
+alias -l cwirc.wtype {
+  var %t = $window($1).type
+  if (%t == channel) return 2
+  if ((%t == query) || (%t == chat)) return 3
+  if (%t != $null) return 1
+  return 0
 }
 
 alias -l cwirc.start {

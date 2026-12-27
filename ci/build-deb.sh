@@ -24,7 +24,7 @@ apt_install() {
 case "${1:-}" in
 build)
   suffix=${2:?suffix, e.g. ~deb12}
-  apt_install build-essential debhelper cmake pkgconf libgtk2.0-dev \
+  apt_install build-essential debhelper cmake pkgconf libgtk-3-dev \
     libasound2-dev dpkg-dev lintian
 
   # Build from a copy : the build writes next to the source

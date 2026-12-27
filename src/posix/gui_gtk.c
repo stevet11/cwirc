@@ -3,7 +3,7 @@
    Changed by Steve Thielemann KX4XD - 2026 : HexChat, Windows, mIRC/AdiIRC, USB keyers
    (the changes since CWirc 2.0.0 are in the git history)
 
-   Graphical user interface (GTK 2, POSIX)
+   Graphical user interface (GTK 3, POSIX)
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details
@@ -74,12 +74,16 @@
 #define SMETER		1
 #define MORSEKEY	2
 
+/* What a widget does in its grid_attach() cell (as GtkTable's attach options) */
+#define ATTACH_SHRINK	0	/* Natural size, centered in the cell */
+#define ATTACH_EXPAND	1	/* The cell gets a share of the extra space */
+#define ATTACH_FILL	2	/* The widget fills its cell */
+
 
 
 /* Global variables */
 static GtkWidget *wd;
 static GtkWidget *popup_wd;
-static GdkColormap *colormap;
 static GtkWidget *notebook;
 static GtkWidget *table;
 static GtkWidget *table2;
@@ -88,9 +92,7 @@ static GtkWidget *align_wdg;
 static GtkWidget *hbox;
 static GtkWidget *vbox,*vbox2;
 static GtkWidget *label;
-static GtkWidget *optionmenu;
-static GtkWidget *menu;
-static GtkWidget *menuitem;
+static GtkWidget *combo;
 static GtkWidget *iambic_keyer_zone;
 static GtkWidget *keyer_settings_zone;
 static GtkWidget *cwsound_zone;
@@ -118,13 +120,11 @@ static GtkWidget *serialdev_text_entry;
 static GtkWidget *usbkeydev_combo;
 static GtkWidget *callsign_text_entry;
 static GtkWidget *gridsquare_text_entry;
-static GdkGC *smeter_gc;
-static GdkGC *morsekey_gc;
-static GdkColor smeter_needle_color;
-static GdkPixmap *smeter_bg_pixmap;
-static GdkPixmap *sidetone_bg_pixmap;
-static GdkPixmap *straightkey_bg_pixmap;
-static GdkPixmap *iambickey_bg_pixmap;
+static GdkRGBA smeter_needle_color;
+static GdkPixbuf *smeter_bg_pixbuf;
+static GdkPixbuf *sidetone_bg_pixbuf;
+static GdkPixbuf *straightkey_bg_pixbuf;
+static GdkPixbuf *iambickey_bg_pixbuf;
 static GtkWidget *smeter_drawingarea;
 static GtkWidget *morsekey_drawingarea;
 static gint smeter_width;
@@ -153,7 +153,7 @@ static T_BOOL local_give_cwchannel_in_ctcp_reply;
 /* Prototypes */
 static gboolean gtk_delete_event(GtkWidget *wdg,GdkEvent *ev,gpointer data);
 static void gtk_destroy(GtkWidget *wdg,GdkEvent *ev,gpointer data);
-static void current_preset_channel_changed(GtkWidget *wd,gpointer data);
+static void current_preset_channel_changed(GtkComboBox *combo,gpointer data);
 static void channel_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void rxpitch_changed(GtkWidget *wd,GtkRange *scrollbar);
 static void txpitch_changed(GtkWidget *wd,GtkRange *scrollbar);
@@ -162,24 +162,29 @@ static void volume_changed(GtkWidget *wd,GtkRange *scrollbar);
 static void qrnlevel_changed(GtkWidget *wd,GtkRange *scrollbar);
 static void default_signal_strength_changed(GtkWidget *wd,GtkRange *scrollbar);
 static void wpm_changed(GtkWidget *wd,GtkSpinButton *spinner);
-static void cw_decoder_language_changed(GtkWidget *wd,gpointer data);
+static void cw_decoder_language_changed(GtkComboBox *combo,gpointer data);
 static void dit_weight_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void extension_program_button_clicked(GtkWidget *wd,gpointer data);
 static void debounce_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void recv_buffering_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void button_changed(GtkWidget *wd,gpointer button);
 static void add_usbkey_device(const char *spec,const char *name,void *combo);
-static gboolean smeter_configure_event(GtkWidget *wdg,GdkEventConfigure *ev);
-static gboolean smeter_expose_event(GtkWidget *wdg,GdkEventExpose *ev);
-static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev);
-static gboolean morsekey_configure_event(GtkWidget *wdg,GdkEventConfigure *ev);
-static gboolean morsekey_expose_event(GtkWidget *wdg,GdkEventExpose *ev);
-static gboolean morsekey_pressed_event(GtkWidget *wdg,GdkEventButton *ev);
-static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev);
-static void draw_smeter(int value,T_BOOL full_refresh);
+static gboolean smeter_draw_event(GtkWidget *wdg,cairo_t *cr,gpointer data);
+static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data);
+static gboolean morsekey_draw_event(GtkWidget *wdg,cairo_t *cr,gpointer data);
+static gboolean morsekey_pressed_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data);
+static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data);
 static void calculate_smeter_needle_coordinates(int value,T_U8 *x1,T_U8 *y1,
 	T_U8 *x2,T_U8 *y2);
 static void error_popup(char *message);
+static void grid_attach(GtkWidget *grid,GtkWidget *child,int left,int right,
+	int top,int bottom,int xoptions,int yoptions,int xpadding,int ypadding);
+static GtkWidget *align_new(float xalign,float yalign,float xscale,
+	float yscale);
+static void align_add(GtkWidget *align,GtkWidget *child);
 static gint gtk_timeout(gpointer data);
 static int extension_shmid;
 
@@ -227,30 +232,21 @@ int cwirc_ui(int ext_shmid)
 			NULL);
   g_signal_connect(G_OBJECT(wd),"destroy",G_CALLBACK(gtk_destroy),NULL);
   gtk_window_set_title(GTK_WINDOW(wd),"CWirc");
-  colormap=gtk_widget_get_colormap(wd);
 
-  /* Create the S-meter and "sidetone" GDK pixmap */
-  smeter_bg_pixmap=gdk_pixmap_colormap_create_from_xpm_d(NULL,colormap,
-		NULL,NULL,smeter_xpm);
-  sidetone_bg_pixmap=gdk_pixmap_colormap_create_from_xpm_d(NULL,colormap,
-		NULL,NULL,sidetone_xpm);
-  gdk_window_get_size(smeter_bg_pixmap,&smeter_width,&smeter_height);
+  /* Create the S-meter and "sidetone" pixbufs, and the needle's color */
+  smeter_bg_pixbuf=gdk_pixbuf_new_from_xpm_data((const char **)smeter_xpm);
+  sidetone_bg_pixbuf=gdk_pixbuf_new_from_xpm_data((const char **)sidetone_xpm);
+  smeter_width=gdk_pixbuf_get_width(smeter_bg_pixbuf);
+  smeter_height=gdk_pixbuf_get_height(smeter_bg_pixbuf);
+  gdk_rgba_parse(&smeter_needle_color,SMETER_NEEDLE_COLOR);
 
-  /* Create a GC for the S-meter */
-  smeter_gc=gdk_gc_new(smeter_bg_pixmap);
-  gdk_colormap_alloc_color(colormap,&smeter_needle_color,TRUE,TRUE);
-  gdk_color_parse(SMETER_NEEDLE_COLOR,&smeter_needle_color);
-  gdk_gc_set_foreground(smeter_gc,&smeter_needle_color);
-
-  /* Create the "straight key icon" and "iambic key icon" GDK pixmaps */
-  straightkey_bg_pixmap=gdk_pixmap_colormap_create_from_xpm_d(NULL,colormap,
-		NULL,NULL,straightkey_xpm);
-  iambickey_bg_pixmap=gdk_pixmap_colormap_create_from_xpm_d(NULL,colormap,
-		NULL,NULL,iambickey_xpm);
-  gdk_window_get_size(straightkey_bg_pixmap,&morsekey_width,&morsekey_height);
-
-  /* Create a GC for the morse key icon */
-  morsekey_gc=gdk_gc_new(straightkey_bg_pixmap);
+  /* Create the "straight key icon" and "iambic key icon" pixbufs */
+  straightkey_bg_pixbuf=gdk_pixbuf_new_from_xpm_data(
+		(const char **)straightkey_xpm);
+  iambickey_bg_pixbuf=gdk_pixbuf_new_from_xpm_data(
+		(const char **)iambickey_xpm);
+  morsekey_width=gdk_pixbuf_get_width(straightkey_bg_pixbuf);
+  morsekey_height=gdk_pixbuf_get_height(straightkey_bg_pixbuf);
 
   /* Create the notebook for the tabbed pages inside the window */
   notebook=gtk_notebook_new();
@@ -259,30 +255,27 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the first page of the notebook with a table inside */
   label=gtk_label_new("Main");
-  table=gtk_table_new(6,2,FALSE);
+  table=gtk_grid_new();
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
   /* Create the S-meter drawing area inside an alignment widget, inside a
      frame, inside the table */
   frame=gtk_frame_new(NULL);
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
-  gtk_table_attach(GTK_TABLE(table),frame,0,1,0,1,GTK_SHRINK,GTK_SHRINK,
+  grid_attach(table,frame,0,1,0,1,ATTACH_SHRINK,ATTACH_SHRINK,
 	7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
   smeter_drawingarea=gtk_drawing_area_new(); 
-  gtk_drawing_area_size(GTK_DRAWING_AREA(smeter_drawingarea),
-		smeter_width,smeter_height);
-  gtk_signal_connect(GTK_OBJECT (smeter_drawingarea),"expose_event",
-		(GtkSignalFunc)smeter_expose_event,NULL);
-  gtk_signal_connect(GTK_OBJECT(smeter_drawingarea),"configure_event",
-		(GtkSignalFunc)smeter_configure_event,NULL);
-  gtk_signal_connect(GTK_OBJECT(smeter_drawingarea),"button_press_event",
-		(GtkSignalFunc)smeter_pressed_event,NULL);
-  gtk_widget_set_events(smeter_drawingarea,GDK_BUTTON_PRESS_MASK);
-  gtk_container_add(GTK_CONTAINER(align_wdg),smeter_drawingarea);
+  gtk_widget_set_size_request(smeter_drawingarea,smeter_width,smeter_height);
+  g_signal_connect(G_OBJECT(smeter_drawingarea),"draw",
+		G_CALLBACK(smeter_draw_event),NULL);
+  g_signal_connect(G_OBJECT(smeter_drawingarea),"button_press_event",
+		G_CALLBACK(smeter_pressed_event),NULL);
+  gtk_widget_add_events(smeter_drawingarea,GDK_BUTTON_PRESS_MASK);
+  align_add(align_wdg,smeter_drawingarea);
 
   /* Create a vbox to contain the preset channel selector and the channel
      spinner, inside a labeled frame, inside the table */
@@ -290,35 +283,31 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"Channel");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,1,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,1,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  vbox=gtk_vbox_new(FALSE,0);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
   gtk_container_add(GTK_CONTAINER(frame),vbox);
 
   /* Create the preset channel selector inside an alignment widget, inside the
      vbox */
-  align_wdg=gtk_alignment_new(.5,.75,1,0);
+  align_wdg=align_new(.5,.75,1,0);
   gtk_box_pack_start(GTK_BOX(vbox),align_wdg,TRUE,TRUE,0);
 
-  optionmenu=gtk_option_menu_new();
-  menu=gtk_menu_new();
+  combo=gtk_combo_box_text_new();
   strcpy(buf,"PR x");
   for(i=0;i<5;i++)
   {
     buf[3]='1'+i;
-    menuitem=gtk_menu_item_new_with_label(buf);
-    g_signal_connect(G_OBJECT(menuitem),"activate",
-		G_CALLBACK(current_preset_channel_changed),GINT_TO_POINTER(i));
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu),menuitem);
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo),buf);
   }
-  gtk_option_menu_set_menu(GTK_OPTION_MENU(optionmenu),menu);
-  gtk_option_menu_set_history(GTK_OPTION_MENU(optionmenu),
-	sharedmem->currcwchannel);
-  gtk_container_add(GTK_CONTAINER(align_wdg),optionmenu);
+  gtk_combo_box_set_active(GTK_COMBO_BOX(combo),sharedmem->currcwchannel);
+  g_signal_connect(G_OBJECT(combo),"changed",
+		G_CALLBACK(current_preset_channel_changed),NULL);
+  align_add(align_wdg,combo);
 
   /* Create the "Channel" spinner inside an alignment widget, inside the vbox */
-  align_wdg=gtk_alignment_new(.5,.25,1,0);
+  align_wdg=align_new(.5,.25,1,0);
   gtk_box_pack_start(GTK_BOX(vbox),align_wdg,TRUE,TRUE,0);
 
   channel_spinner_adj=(GtkAdjustment *)gtk_adjustment_new(sharedmem->cwchannel[
@@ -327,47 +316,46 @@ int cwirc_ui(int ext_shmid)
   gtk_spin_button_set_wrap(GTK_SPIN_BUTTON(spinner),TRUE);
   g_signal_connect(G_OBJECT(channel_spinner_adj),"value_changed",
 	G_CALLBACK(channel_changed),(gpointer)spinner);
-  gtk_container_add(GTK_CONTAINER(align_wdg),spinner);
+  align_add(align_wdg,spinner);
 
   /* Create a second table to contain the sound settings inside a frame, inside
      the first table */
   frame=gtk_frame_new(NULL);
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
-  gtk_table_attach(GTK_TABLE(table),frame,2,3,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,2,3,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  table2=gtk_table_new(2,4,FALSE);
+  table2=gtk_grid_new();
   gtk_container_add(GTK_CONTAINER(frame),table2);
 
   /* Create the "RX pitch", "TX pitch", "Squelch" and "AF gain" scrollbars
      inside alignment widgets, inside the second table */
   for(i=0;i<4;i++)
   {
-    align_wdg=gtk_alignment_new(.5,.5,1,0);
-    gtk_table_attach(GTK_TABLE(table2),align_wdg,0,1,i,i+1,
-  	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+    align_wdg=align_new(.5,.5,1,0);
+    grid_attach(table2,align_wdg,0,1,i,i+1,
+  	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
   
     adj=(GtkAdjustment *)gtk_adjustment_new(i==0?sharedmem->cwrxpitch:
 	i==1?sharedmem->cwtxpitch:i==2?sharedmem->squelch:sharedmem->volume,
 	(i<2?-50:0),(i<2?50:100),
 	1,5,0);
-    scrollbar=gtk_hscrollbar_new(adj);
+    scrollbar=gtk_scrollbar_new(GTK_ORIENTATION_HORIZONTAL,adj);
     gtk_widget_set_size_request(GTK_WIDGET(scrollbar),100,-1);
-    gtk_range_set_update_policy(GTK_RANGE(scrollbar),GTK_UPDATE_CONTINUOUS);
     g_signal_connect(G_OBJECT(adj),"value_changed",G_CALLBACK(
 	i==0?rxpitch_changed:i==1?txpitch_changed:
 	i==2?squelch_changed:volume_changed),
 	(gpointer)scrollbar);
-    gtk_container_add(GTK_CONTAINER(align_wdg),scrollbar);
+    align_add(align_wdg,scrollbar);
   
-    align_wdg=gtk_alignment_new(.5,.5,1,0);
-    gtk_table_attach(GTK_TABLE(table2),align_wdg,1,2,i,i+1,
-  	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+    align_wdg=align_new(.5,.5,1,0);
+    grid_attach(table2,align_wdg,1,2,i,i+1,
+  	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
   
     label=gtk_label_new(i==0?"RX pitch":i==1?"TX pitch":
 			i==2?"Squelch":"AF gain");
-    gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
-    gtk_container_add(GTK_CONTAINER(align_wdg),label);
+    gtk_label_set_xalign(GTK_LABEL(label),0);
+    align_add(align_wdg,label);
   }
 
   /* Create the straight/iambic radio buttons inside an vbox, inside an
@@ -376,14 +364,14 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"Key");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,3,4,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,3,4,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_radio_button_new_with_label(NULL,"straight");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
@@ -394,7 +382,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"iambic");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->doiambic?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)IAMBIC_RADIO_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -405,20 +393,20 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_label(GTK_FRAME(iambic_keyer_zone),"Keyer");
   gtk_frame_set_label_align(GTK_FRAME(iambic_keyer_zone),0,.5);
   gtk_widget_set_sensitive(iambic_keyer_zone,sharedmem->doiambic?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table),iambic_keyer_zone,4,5,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,iambic_keyer_zone,4,5,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  hbox=gtk_hbox_new(FALSE,0);
+  hbox=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
   gtk_container_add(GTK_CONTAINER(iambic_keyer_zone),hbox);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_box_pack_start(GTK_BOX(hbox),align_wdg,TRUE,TRUE,5);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   label=gtk_label_new("WPM");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox),label,FALSE,TRUE,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(sharedmem->wpm,1,60,1,5,0);
@@ -432,34 +420,32 @@ int cwirc_ui(int ext_shmid)
      a frame, inside the table */
   frame=gtk_frame_new(NULL);
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
-  gtk_table_attach(GTK_TABLE(table),frame,5,6,0,1,GTK_SHRINK,GTK_SHRINK,
+  grid_attach(table,frame,5,6,0,1,ATTACH_SHRINK,ATTACH_SHRINK,
 	7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
   morsekey_drawingarea=gtk_drawing_area_new(); 
-  gtk_drawing_area_size(GTK_DRAWING_AREA(morsekey_drawingarea),
-		morsekey_width,morsekey_height);
-  gtk_signal_connect (GTK_OBJECT (morsekey_drawingarea),"expose_event",
-		(GtkSignalFunc)morsekey_expose_event,NULL);
-  gtk_signal_connect(GTK_OBJECT(morsekey_drawingarea),"configure_event",
-		(GtkSignalFunc)morsekey_configure_event,NULL);
-  gtk_signal_connect(GTK_OBJECT(morsekey_drawingarea),"button_press_event",
-		(GtkSignalFunc)morsekey_pressed_event,NULL);
-  gtk_signal_connect(GTK_OBJECT(morsekey_drawingarea),"button_release_event",
-		(GtkSignalFunc)morsekey_released_event,NULL);
-  gtk_widget_set_events(morsekey_drawingarea,GDK_BUTTON_PRESS_MASK |
+  gtk_widget_set_size_request(morsekey_drawingarea,morsekey_width,
+		morsekey_height);
+  g_signal_connect(G_OBJECT(morsekey_drawingarea),"draw",
+		G_CALLBACK(morsekey_draw_event),NULL);
+  g_signal_connect(G_OBJECT(morsekey_drawingarea),"button_press_event",
+		G_CALLBACK(morsekey_pressed_event),NULL);
+  g_signal_connect(G_OBJECT(morsekey_drawingarea),"button_release_event",
+		G_CALLBACK(morsekey_released_event),NULL);
+  gtk_widget_add_events(morsekey_drawingarea,GDK_BUTTON_PRESS_MASK |
 						GDK_BUTTON_RELEASE_MASK);
-  gtk_container_add(GTK_CONTAINER(align_wdg),morsekey_drawingarea);
+  align_add(align_wdg,morsekey_drawingarea);
 
   /* Create the decoder text entry and speedo/reset button inside an hbox,
      inside a frame, inside the table */
   frame=gtk_frame_new(NULL);
-  gtk_table_attach(GTK_TABLE(table),frame,0,5,1,2,
-	GTK_FILL|GTK_SHRINK,GTK_FILL|GTK_SHRINK,7,7);
+  grid_attach(table,frame,0,5,1,2,
+	ATTACH_FILL|ATTACH_SHRINK,ATTACH_FILL|ATTACH_SHRINK,7,7);
 
-  hbox=gtk_hbox_new(FALSE,0);
+  hbox=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
   gtk_container_add(GTK_CONTAINER(frame),hbox);
 
   decoder_text_entry=gtk_entry_new();
@@ -469,29 +455,24 @@ int cwirc_ui(int ext_shmid)
   button=gtk_button_new();
   decoder_wpm_label=gtk_label_new("? WPM");
   gtk_container_add(GTK_CONTAINER(button),decoder_wpm_label);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)DECODER_RESET_BUTTON);
   gtk_box_pack_start(GTK_BOX(hbox),button,FALSE,TRUE,0);
 
   /* Create the morse decoder language selector inside the table */
-  optionmenu=gtk_option_menu_new();
-  menu=gtk_menu_new();
+  combo=gtk_combo_box_text_new();
   for(i=0;i<NB_CW_CODE_SETS;i++)
-  {
-    menuitem=gtk_menu_item_new_with_label(cwirc_cw_table[i].lang_menu_entry);
-    g_signal_connect(G_OBJECT(menuitem),"activate",
-		G_CALLBACK(cw_decoder_language_changed),GINT_TO_POINTER(i));
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu),menuitem);
-  }
-  gtk_option_menu_set_menu(GTK_OPTION_MENU(optionmenu),menu);
-  gtk_option_menu_set_history(GTK_OPTION_MENU(optionmenu),
-	sharedmem->cwcodeset);
-  gtk_table_attach(GTK_TABLE(table),optionmenu,5,6,1,2,
-	GTK_FILL|GTK_SHRINK,GTK_FILL|GTK_SHRINK,7,7);
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo),
+		cwirc_cw_table[i].lang_menu_entry);
+  gtk_combo_box_set_active(GTK_COMBO_BOX(combo),sharedmem->cwcodeset);
+  g_signal_connect(G_OBJECT(combo),"changed",
+		G_CALLBACK(cw_decoder_language_changed),NULL);
+  grid_attach(table,combo,5,6,1,2,
+	ATTACH_FILL|ATTACH_SHRINK,ATTACH_FILL|ATTACH_SHRINK,7,7);
 
   /* Create the second page of the notebook with a table inside */
   label=gtk_label_new("Keyer settings");
-  keyer_settings_zone=gtk_table_new(4,1,FALSE);
+  keyer_settings_zone=gtk_grid_new();
   gtk_widget_set_sensitive(keyer_settings_zone,sharedmem->doiambic?TRUE:FALSE);
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),keyer_settings_zone,label);
 
@@ -501,14 +482,14 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"Iambic mode");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(keyer_settings_zone),frame,0,1,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(keyer_settings_zone,frame,0,1,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_radio_button_new_with_label(NULL,"mode-A");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
@@ -519,7 +500,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"mode-B");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->iambicmode==1?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)MODEB_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -529,26 +510,26 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"Memory");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(keyer_settings_zone),frame,1,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(keyer_settings_zone,frame,1,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_check_button_new_with_label("dit memory");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->do_ditmemory?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)DITMEMORY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
   button=gtk_check_button_new_with_label("dah memory");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->do_dahmemory?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)DAHMEMORY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -559,19 +540,19 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_label(GTK_FRAME(frame),"Options");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
   gtk_widget_set_sensitive(frame,local_do_snddev_output?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(keyer_settings_zone),frame,2,3,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(keyer_settings_zone,frame,2,3,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   midelementmodeB_button=gtk_check_button_new_with_label("mid-element mode-B");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(midelementmodeB_button),
 	sharedmem->do_midelementmodeB?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(midelementmodeB_button),"clicked",
+  g_signal_connect(G_OBJECT(midelementmodeB_button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)MIDELEMENTMODEB_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),midelementmodeB_button,FALSE,TRUE,0);
@@ -581,7 +562,7 @@ int cwirc_ui(int ext_shmid)
   button=gtk_check_button_new_with_label("auto character spacing");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->do_autocharspacing?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)AUTOCHARSPACING_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
@@ -589,7 +570,7 @@ int cwirc_ui(int ext_shmid)
   autowordspacing_button=gtk_check_button_new_with_label("auto word spacing");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(autowordspacing_button),
 	sharedmem->do_autowordspacing?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(autowordspacing_button),"clicked",
+  g_signal_connect(G_OBJECT(autowordspacing_button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)AUTOWORDSPACING_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),autowordspacing_button,FALSE,TRUE,0);
@@ -599,30 +580,30 @@ int cwirc_ui(int ext_shmid)
   button=gtk_check_button_new_with_label("invert paddles");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->invertpaddles?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)INVERTPADDLES_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
   /* Create a vbox to contain the "dit weight" spinner, inside an alignment
      widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(keyer_settings_zone),align_wdg,3,4,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(keyer_settings_zone,align_wdg,3,4,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the "dit weight" spinner inside an alignment widget inside the
      vbox */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_box_pack_start(GTK_BOX(vbox),align_wdg,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox2);
 
   label=gtk_label_new("Dit weight (%)");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(sharedmem->dit_weight,15,85,1,5,0);
@@ -637,7 +618,7 @@ int cwirc_ui(int ext_shmid)
   {
     /* Create a third, intersticial page to run them */
     label=gtk_label_new("Extensions");
-    table=gtk_table_new(1,1,FALSE);
+    table=gtk_grid_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
     /* Create an hbox to contain the extensions start buttons inside an vbox,
@@ -646,20 +627,20 @@ int cwirc_ui(int ext_shmid)
     gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
     gtk_frame_set_label(GTK_FRAME(frame),"Available extensions");
     gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-    gtk_table_attach(GTK_TABLE(table),frame,0,1,0,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+    grid_attach(table,frame,0,1,0,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-    align_wdg=gtk_alignment_new(.5,.5,0,0);
+    align_wdg=align_new(.5,.5,0,0);
     gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-    hbox=gtk_hbox_new(FALSE,0);
-    gtk_container_add(GTK_CONTAINER(align_wdg),hbox);
+    hbox=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    align_add(align_wdg,hbox);
 
     /* Populate the hbox with extension program names */
     for(i=0;i<MAX_CWIRC_EXTENSIONS && cwirc_extensions[i][0];i++)
     {
       button=gtk_button_new_with_label(cwirc_extensions[i]);
-      gtk_signal_connect(GTK_OBJECT(button),"clicked",
+      g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(extension_program_button_clicked),GINT_TO_POINTER(i));
       gtk_box_pack_start(GTK_BOX(hbox),button,FALSE,TRUE,10);
     }
@@ -667,7 +648,7 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the third (or fourth) page of the notebook with a table inside */
   label=gtk_label_new("Simulation");
-  table=gtk_table_new(2,2,FALSE);
+  table=gtk_grid_new();
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
   /* Create a second table containing the QRN simulation settings inside an
@@ -676,50 +657,49 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"QRN simulation");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,0,1,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,0,1,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,.5);
+  align_wdg=align_new(.5,.5,0,.5);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  table2=gtk_table_new(2,2,FALSE);
-  gtk_container_add(GTK_CONTAINER(align_wdg),table2);
+  table2=gtk_grid_new();
+  align_add(align_wdg,table2);
 
   /* Create the "simulate QRN" check button inside an alignment widget inside
      the second table */
-  align_wdg=gtk_alignment_new(.5,.5,1,0);
-  gtk_table_attach(GTK_TABLE(table2),align_wdg,0,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  align_wdg=align_new(.5,.5,1,0);
+  grid_attach(table2,align_wdg,0,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   button=gtk_check_button_new_with_label("simulate QRN");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->simulate_qrn?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SIMULATE_QRN_TOGGLE_BUTTON);
-  gtk_container_add(GTK_CONTAINER(align_wdg),button);
+  align_add(align_wdg,button);
 
   /* Create the "QRN level" scrollbar inside an alignment widget inside the
      second table */
-  align_wdg=gtk_alignment_new(.5,.5,1,0);
-  gtk_table_attach(GTK_TABLE(table2),align_wdg,0,1,1,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  align_wdg=align_new(.5,.5,1,0);
+  grid_attach(table2,align_wdg,0,1,1,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(sharedmem->qrnlevel,0,100,1,5,0);
-  scrollbar=gtk_hscrollbar_new(adj);
+  scrollbar=gtk_scrollbar_new(GTK_ORIENTATION_HORIZONTAL,adj);
   gtk_widget_set_size_request(GTK_WIDGET(scrollbar),100,-1);
-  gtk_range_set_update_policy(GTK_RANGE(scrollbar),GTK_UPDATE_CONTINUOUS);
   g_signal_connect(G_OBJECT(adj),"value_changed",
 	G_CALLBACK(qrnlevel_changed),(gpointer)scrollbar);
-  gtk_container_add(GTK_CONTAINER(align_wdg),scrollbar);
+  align_add(align_wdg,scrollbar);
 
-  align_wdg=gtk_alignment_new(.5,.5,1,0);
-  gtk_table_attach(GTK_TABLE(table2),align_wdg,1,2,1,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  align_wdg=align_new(.5,.5,1,0);
+  grid_attach(table2,align_wdg,1,2,1,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   label=gtk_label_new("QRN level");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
-  gtk_container_add(GTK_CONTAINER(align_wdg),label);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
+  align_add(align_wdg,label);
 
   /* Create a second table containing the propagation simulation settings
      inside an alignment widget, inside a labelled frame, inside the table */
@@ -730,78 +710,77 @@ int cwirc_ui(int ext_shmid)
 	"Propagation simulation [needs the grid square to be set]");
   gtk_frame_set_label_align(GTK_FRAME(propag_sim_zone),0,.5);
   gtk_widget_set_sensitive(propag_sim_zone,sharedmem->gridsquare[0]?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table),propag_sim_zone,1,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,propag_sim_zone,1,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,.5);
+  align_wdg=align_new(.5,.5,0,.5);
   gtk_container_add(GTK_CONTAINER(propag_sim_zone),align_wdg);
 
-  table2=gtk_table_new(2,3,FALSE);
-  gtk_container_add(GTK_CONTAINER(align_wdg),table2);
+  table2=gtk_grid_new();
+  align_add(align_wdg,table2);
 
   /* Create the "simulate signal strength ..." check button inside an alignment
      widget inside the second table */
-  align_wdg=gtk_alignment_new(.5,.5,1,0);
-  gtk_table_attach(GTK_TABLE(table2),align_wdg,0,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  align_wdg=align_new(.5,.5,1,0);
+  grid_attach(table2,align_wdg,0,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   button=gtk_check_button_new_with_label(
 	"simulate signal strength for signals with grid squares");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->simulate_signal_strength?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SIMULATE_SIGNAL_STRENGTH_TOGGLE_BUTTON);
-  gtk_container_add(GTK_CONTAINER(align_wdg),button);
+  align_add(align_wdg,button);
 
   /* Create the "simulate sporadic-E ..." check button inside an alignment
      widget inside the second table */
-  simulate_sporadicE_zone=gtk_alignment_new(.5,.5,1,0);
+  simulate_sporadicE_zone=align_new(.5,.5,1,0);
   gtk_widget_set_sensitive(simulate_sporadicE_zone,
 	sharedmem->simulate_signal_strength?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table2),simulate_sporadicE_zone,0,2,1,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  grid_attach(table2,simulate_sporadicE_zone,0,2,1,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   button=gtk_check_button_new_with_label(
 	"simulate sporadic-E for weak signals");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	sharedmem->simulate_sporadicE?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SIMULATE_SPORADICE_TOGGLE_BUTTON);
-  gtk_container_add(GTK_CONTAINER(simulate_sporadicE_zone),button);
+  align_add(simulate_sporadicE_zone,button);
 
   /* Create the "default signal strength ..." scrollbar inside an alignment
      widget inside the second table */
-  default_signal_strength_zone1=gtk_alignment_new(.5,.5,1,0);
+  default_signal_strength_zone1=align_new(.5,.5,1,0);
   gtk_widget_set_sensitive(default_signal_strength_zone1,
 	sharedmem->simulate_signal_strength?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table2),default_signal_strength_zone1,0,1,2,3,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  grid_attach(table2,default_signal_strength_zone1,0,1,2,3,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(sharedmem->default_signal_strength,
 	0,100,1,5,0);
-  scrollbar=gtk_hscrollbar_new(adj);
+  scrollbar=gtk_scrollbar_new(GTK_ORIENTATION_HORIZONTAL,adj);
   gtk_widget_set_size_request(GTK_WIDGET(scrollbar),100,-1);
-  gtk_range_set_update_policy(GTK_RANGE(scrollbar),GTK_UPDATE_CONTINUOUS);
   g_signal_connect(G_OBJECT(adj),"value_changed",
 	G_CALLBACK(default_signal_strength_changed),(gpointer)scrollbar);
-  gtk_container_add(GTK_CONTAINER(default_signal_strength_zone1),scrollbar);
+  align_add(default_signal_strength_zone1,scrollbar);
 
-  default_signal_strength_zone2=gtk_alignment_new(.5,.5,1,0);
+  default_signal_strength_zone2=align_new(.5,.5,1,0);
   gtk_widget_set_sensitive(default_signal_strength_zone2,
 	sharedmem->simulate_signal_strength?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table2),default_signal_strength_zone2,1,2,2,3,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,3,0);
+  grid_attach(table2,default_signal_strength_zone2,1,2,2,3,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,3,0);
 
   label=gtk_label_new(
 	"default signal strength for signals without grid squares");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
-  gtk_container_add(GTK_CONTAINER(default_signal_strength_zone2),label);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
+  align_add(default_signal_strength_zone2,label);
 
   /* Create the fourth (or fifth) page of the notebook with a table inside */
   label=gtk_label_new("Personal info");
-  table=gtk_table_new(4,1,FALSE);
+  table=gtk_grid_new();
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
   /* Create a zone to contain the CTCP buttons inside an vbox, inside an
@@ -810,20 +789,20 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"CTCP");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,0,1,0,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,0,1,0,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the "reply to CTCP CWIRC queries" check button inside the vbox */
   button=gtk_check_button_new_with_label("reply to CTCP CWIRC queries");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_reply_to_ctcp?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)REPLY_TO_CTCP_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
@@ -831,14 +810,14 @@ int cwirc_ui(int ext_shmid)
   /* Create the "send callsign in CTCP reply", "send grid square in CTCP reply"
      and "send current channel in CTCP reply" check buttons inside a second
      vbox, inside the vbox */
-  ctcp_params_zone=gtk_vbox_new(FALSE,0);
+  ctcp_params_zone=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
   gtk_widget_set_sensitive(ctcp_params_zone,local_reply_to_ctcp?TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox),ctcp_params_zone,FALSE,TRUE,0);
 
   button=gtk_check_button_new_with_label("send callsign in CTCP reply");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_give_callsign_in_ctcp_reply?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)GIVE_CALLSIGN_IN_CTCP_REPLY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(ctcp_params_zone),button,FALSE,TRUE,0);
@@ -846,7 +825,7 @@ int cwirc_ui(int ext_shmid)
   button=gtk_check_button_new_with_label("send grid square in CTCP reply");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_give_gridsquare_in_ctcp_reply?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)GIVE_GRIDSQUARE_IN_CTCP_REPLY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(ctcp_params_zone),button,FALSE,TRUE,0);
@@ -854,7 +833,7 @@ int cwirc_ui(int ext_shmid)
   button=gtk_check_button_new_with_label("send current channel in CTCP reply");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_give_cwchannel_in_ctcp_reply?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)GIVE_CWCHANNEL_IN_CTCP_REPLY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(ctcp_params_zone),button,FALSE,TRUE,0);
@@ -865,20 +844,20 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"Additional info in signal");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,1,2,0,2,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,1,2,0,2,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the "send callsign with CW" check button inside the vbox */
   button=gtk_check_button_new_with_label("send callsign with CW");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_send_callsign_with_cw?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SEND_CALLSIGN_WITH_CW_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
@@ -887,31 +866,31 @@ int cwirc_ui(int ext_shmid)
   button=gtk_check_button_new_with_label("send grid square with CW");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_send_gridsquare_with_cw?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SEND_GRIDSQUARE_WITH_CW_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
   /* Create a vbox to contain the callsign and grid square text entries, inside
      an alignment widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(table),align_wdg,2,3,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(table,align_wdg,2,3,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the callsign entry, inside an alignment widget, inside the vbox */
-  callsign_zone=gtk_alignment_new(.5,.5,0,0);
+  callsign_zone=align_new(.5,.5,0,0);
   gtk_widget_set_sensitive(callsign_zone,local_send_callsign_with_cw ||
 	local_give_callsign_in_ctcp_reply?TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox),callsign_zone,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(callsign_zone),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(callsign_zone,vbox2);
 
   label=gtk_label_new("Callsign");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   callsign_text_entry=gtk_entry_new();
@@ -921,14 +900,14 @@ int cwirc_ui(int ext_shmid)
   gtk_box_pack_start(GTK_BOX(vbox2),callsign_text_entry,FALSE,TRUE,0);
 
   /* Create the grid square entry, inside an alignment widget, inside the vbox*/
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_box_pack_start(GTK_BOX(vbox),align_wdg,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox2);
 
   label=gtk_label_new("Grid square");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   gridsquare_text_entry=gtk_entry_new();
@@ -939,18 +918,18 @@ int cwirc_ui(int ext_shmid)
   gtk_box_pack_start(GTK_BOX(vbox2),gridsquare_text_entry,FALSE,TRUE,0);
 
   /* Create a save/change button inside an alignment widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(table),align_wdg,3,4,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(table,align_wdg,3,4,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
   button=gtk_button_new_with_label("Change/Save");
   g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)PERSONAL_INFO_SAVE_BUTTON);
-  gtk_container_add(GTK_CONTAINER(align_wdg),button);
+  align_add(align_wdg,button);
 
   /* Create the fifth (sixth) page of the notebook with a table inside */
   label=gtk_label_new("I/O configuration");
-  table=gtk_table_new(6,1,FALSE);
+  table=gtk_grid_new();
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
   /* Create the "CW input" radio buttons inside an vbox, inside an alignment
@@ -959,19 +938,19 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"CW input");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,0,1,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,0,1,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_radio_button_new_with_label(NULL,"mouse");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_do_mouse_input && !local_do_key_input?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)MOUSEINPUT_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
   
@@ -979,7 +958,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"real key");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	!local_do_mouse_input && local_do_key_input?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)KEYINPUT_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -987,7 +966,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"both");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_do_mouse_input && local_do_key_input?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)BOTHINPUT_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -997,19 +976,19 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_ETCHED_OUT);
   gtk_frame_set_label(GTK_FRAME(frame),"CW output");
   gtk_frame_set_label_align(GTK_FRAME(frame),0,.5);
-  gtk_table_attach(GTK_TABLE(table),frame,1,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,frame,1,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(frame),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_radio_button_new_with_label(NULL,"soundcard");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_do_snddev_output && !local_do_sounder_output?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SNDDEVOUTPUT_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
@@ -1018,7 +997,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"sounder");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	!local_do_snddev_output && local_do_sounder_output?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)SOUNDEROUTPUT_TOGGLE_BUTTON);
 #ifndef LINUX
@@ -1030,7 +1009,7 @@ int cwirc_ui(int ext_shmid)
 	(GTK_RADIO_BUTTON(button),"both");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_do_snddev_output && local_do_sounder_output?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)BOTHOUTPUT_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
 
@@ -1041,19 +1020,19 @@ int cwirc_ui(int ext_shmid)
   gtk_frame_set_label(GTK_FRAME(cwsound_zone),"CW sound");
   gtk_frame_set_label_align(GTK_FRAME(cwsound_zone),0,.5);
   gtk_widget_set_sensitive(cwsound_zone,local_do_snddev_output?TRUE:FALSE);
-  gtk_table_attach(GTK_TABLE(table),cwsound_zone,2,3,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,cwsound_zone,2,3,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_container_add(GTK_CONTAINER(cwsound_zone),align_wdg);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   button=gtk_radio_button_new_with_label(NULL,"beeps");
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
 	local_cwsound==0?TRUE:FALSE);
-  gtk_signal_connect(GTK_OBJECT(button),"clicked",
+  g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),
 		(gpointer)CWSOUND_BEEPS_RADIO_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox),button,FALSE,TRUE,0);
@@ -1066,23 +1045,23 @@ int cwirc_ui(int ext_shmid)
 
   /* Create a vbox to contain the "debounce" and "recv_buffering" spinners,
      inside an alignment widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(table),align_wdg,3,4,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(table,align_wdg,3,4,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the "debounce" spinner inside an alignment widget inside the vbox */
-  key_debounce_zone=gtk_alignment_new(.5,.5,0,0);
+  key_debounce_zone=align_new(.5,.5,0,0);
   gtk_widget_set_sensitive(key_debounce_zone,local_do_key_input?TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox),key_debounce_zone,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(key_debounce_zone),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(key_debounce_zone,vbox2);
 
   label=gtk_label_new("Key debounce");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(local_debounce,1,15,1,1,0);
@@ -1094,14 +1073,14 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the "recv buffering" spinner inside an alignment widget inside the
      vbox */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
+  align_wdg=align_new(.5,.5,0,0);
   gtk_box_pack_start(GTK_BOX(vbox),align_wdg,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox2);
 
   label=gtk_label_new("Recv buffering");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   adj=(GtkAdjustment *)gtk_adjustment_new(local_recv_buffering,
@@ -1114,25 +1093,25 @@ int cwirc_ui(int ext_shmid)
 
   /* Create a vbox to contain the sound device and serial device lines, inside
      an alignment widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(table),align_wdg,4,5,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(table,align_wdg,4,5,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
-  vbox=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(align_wdg),vbox);
+  vbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(align_wdg,vbox);
 
   /* Create the sound device entry, inside an alignment widget, inside the
      vbox */
-  sound_device_zone=gtk_alignment_new(.5,.5,0,0);
+  sound_device_zone=align_new(.5,.5,0,0);
   gtk_widget_set_sensitive(sound_device_zone,local_do_snddev_output?
 	TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox),sound_device_zone,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(sound_device_zone),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(sound_device_zone,vbox2);
 
   label=gtk_label_new("Sound device");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   snddev_text_entry=gtk_entry_new();
@@ -1143,16 +1122,16 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the serial device entry, inside an alignment widget, inside the
      vbox */
-  serial_device_zone=gtk_alignment_new(.5,.5,0,0);
+  serial_device_zone=align_new(.5,.5,0,0);
   gtk_widget_set_sensitive(serial_device_zone,local_do_key_input ||
 	local_do_sounder_output?TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox),serial_device_zone,TRUE,TRUE,5);
 
-  vbox2=gtk_vbox_new(FALSE,0);
-  gtk_container_add(GTK_CONTAINER(serial_device_zone),vbox2);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+  align_add(serial_device_zone,vbox2);
 
   label=gtk_label_new("Serial device");
-  gtk_misc_set_alignment(GTK_MISC(label),0,0.5);
+  gtk_label_set_xalign(GTK_LABEL(label),0);
   gtk_box_pack_start(GTK_BOX(vbox2),label,FALSE,TRUE,0);
 
   serialdev_text_entry=gtk_entry_new();
@@ -1163,7 +1142,7 @@ int cwirc_ui(int ext_shmid)
 
   /* Create the "USB keyer" check button and its device entry (with the USB
      mice and keyboards to pick from), inside the vbox */
-  vbox2=gtk_vbox_new(FALSE,0);
+  vbox2=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
   gtk_box_pack_start(GTK_BOX(vbox),vbox2,TRUE,TRUE,5);
 
   button=gtk_check_button_new_with_label("USB keyer");
@@ -1173,40 +1152,40 @@ int cwirc_ui(int ext_shmid)
 		G_CALLBACK(button_changed),(gpointer)USBKEY_TOGGLE_BUTTON);
   gtk_box_pack_start(GTK_BOX(vbox2),button,FALSE,TRUE,0);
 
-  usbkey_device_zone=gtk_alignment_new(0,.5,1,0);
+  usbkey_device_zone=align_new(0,.5,1,0);
   gtk_widget_set_sensitive(usbkey_device_zone,local_do_usbkey_input?
 	TRUE:FALSE);
   gtk_box_pack_start(GTK_BOX(vbox2),usbkey_device_zone,FALSE,TRUE,0);
 
-  usbkeydev_combo=gtk_combo_box_entry_new_text();
+  usbkeydev_combo=gtk_combo_box_text_new_with_entry();
   cwirc_usbkey_list(add_usbkey_device,usbkeydev_combo);
-  gtk_entry_set_max_length(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child),
+  gtk_entry_set_max_length(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(usbkeydev_combo))),
 	FILENAME_MAX-1);
-  gtk_entry_set_text(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child),
+  gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(usbkeydev_combo))),
 	sharedmem->usbkeydev);
-  gtk_container_add(GTK_CONTAINER(usbkey_device_zone),usbkeydev_combo);
+  align_add(usbkey_device_zone,usbkeydev_combo);
 
   /* Create a save/change button inside an alignment widget, inside the table */
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_table_attach(GTK_TABLE(table),align_wdg,5,6,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  align_wdg=align_new(.5,.5,0,0);
+  grid_attach(table,align_wdg,5,6,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
   button=gtk_button_new_with_label("Change/Save");
   g_signal_connect(G_OBJECT(button),"clicked",
 		G_CALLBACK(button_changed),(gpointer)IO_CONFIG_SAVE_BUTTON);
-  gtk_container_add(GTK_CONTAINER(align_wdg),button);
+  align_add(align_wdg,button);
 
   /* Create the sixth (or seventh) page of the notebook with a table inside */
   label=gtk_label_new("About");
-  table=gtk_table_new(2,1,FALSE);
+  table=gtk_grid_new();
   gtk_notebook_append_page(GTK_NOTEBOOK(notebook),table,label);
 
   /* Create the title/author label inside the table */
   label=gtk_label_new("<span size=\"x-large\">CWirc " VERSION "</span>\n"
 			"<span size=\"large\">by F8EJF</span>");
   gtk_label_set_use_markup(GTK_LABEL(label),TRUE);
-  gtk_table_attach(GTK_TABLE(table),label,1,2,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,label,1,2,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
   /* Create the general information label inside the table */
   label=gtk_label_new("CWirc - IRC Morse code chat application\n"
@@ -1215,17 +1194,17 @@ int cwirc_ui(int ext_shmid)
 		"2.1.0 : Steve Thielemann KX4XD\n\n"
 		"This program is distributed under the terms of the GNU "
 				"General Public License");
-  gtk_table_attach(GTK_TABLE(table),label,0,1,0,1,
-	GTK_FILL|GTK_EXPAND,GTK_FILL|GTK_EXPAND,7,7);
+  grid_attach(table,label,0,1,0,1,
+	ATTACH_FILL|ATTACH_EXPAND,ATTACH_FILL|ATTACH_EXPAND,7,7);
 
   /* Make the window non-resizable */
-  gtk_window_set_policy(GTK_WINDOW(wd),FALSE,FALSE,FALSE);
+  gtk_window_set_resizable(GTK_WINDOW(wd),FALSE);
 
   /* Show all the widgets and the window */
   gtk_widget_show_all(wd);
 
   /* Add the periodic timeout */
-  gtk_timeout_add(20,gtk_timeout,0);
+  g_timeout_add(20,gtk_timeout,NULL);
 
   /* Enter the main GTK loop */
   gtk_main();
@@ -1261,18 +1240,19 @@ static void gtk_destroy(GtkWidget *wdg,GdkEvent *ev,gpointer data)
 
 
 /* GTK callback for when a new preset channel is selected. */
-static void current_preset_channel_changed(GtkWidget *wd,gpointer data)
+static void current_preset_channel_changed(GtkComboBox *combo,gpointer data)
 {
+  int sel=gtk_combo_box_get_active(combo);
   int i;
   
   /* Did the user select another preset channel ? */
-  if(GPOINTER_TO_INT(data)!=sharedmem->currcwchannel)
+  if(sel>=0 && sel!=sharedmem->currcwchannel)
   {
     /* Acquire the semaphore */
     if(!cwirc_sem_P(sharedmem->semid,SEM_ST))
     {
       /* If the actual channel changed, clear the reception buffer */
-      if(sharedmem->cwchannel[GPOINTER_TO_INT(data)]!=sharedmem->cwchannel[
+      if(sharedmem->cwchannel[sel]!=sharedmem->cwchannel[
 		sharedmem->currcwchannel])
       {
         for(i=0;i<MAX_SENDERS;i++)
@@ -1280,7 +1260,7 @@ static void current_preset_channel_changed(GtkWidget *wd,gpointer data)
       }
 
       /* Change the current preset channel and update the spinner's value */
-      sharedmem->currcwchannel=GPOINTER_TO_INT(data);
+      sharedmem->currcwchannel=sel;
       gtk_adjustment_set_value(GTK_ADJUSTMENT(channel_spinner_adj),
 		sharedmem->cwchannel[sharedmem->currcwchannel]);
 
@@ -1384,10 +1364,12 @@ static void wpm_changed(GtkWidget *wd,GtkSpinButton *spinner)
 
 
 /* GTK callback for when another CW decoder language is selected. */
-static void cw_decoder_language_changed(GtkWidget *wd,gpointer data)
+static void cw_decoder_language_changed(GtkComboBox *combo,gpointer data)
 {
-  if(GPOINTER_TO_INT(data)!=sharedmem->cwcodeset)
-    sharedmem->cwcodeset=GPOINTER_TO_INT(data);
+  int sel=gtk_combo_box_get_active(combo);
+
+  if(sel>=0 && sel!=sharedmem->cwcodeset)
+    sharedmem->cwcodeset=sel;
 }
 
 
@@ -1434,7 +1416,7 @@ static void add_usbkey_device(const char *spec,const char *name,void *combo)
   char buf[300];
 
   snprintf(buf,sizeof(buf),"%s %s",spec,name);
-  gtk_combo_box_append_text(GTK_COMBO_BOX(combo),buf);
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo),buf);
 }
 
 
@@ -1461,9 +1443,7 @@ static void button_changed(GtkWidget *wd,gpointer button)
     sharedmem->doiambic=button_active;
     gtk_widget_set_sensitive(iambic_keyer_zone,button_active?TRUE:FALSE);
     gtk_widget_set_sensitive(keyer_settings_zone,button_active?TRUE:FALSE);
-    gdk_draw_drawable(morsekey_drawingarea->window,morsekey_gc,
-		button_active?iambickey_bg_pixmap:straightkey_bg_pixmap,
-		0,0,0,0,morsekey_width,morsekey_height);
+    gtk_widget_queue_draw(morsekey_drawingarea);
     break;
 
   case DECODER_RESET_BUTTON:
@@ -1606,7 +1586,7 @@ static void button_changed(GtkWidget *wd,gpointer button)
     sharedmem->serialdev[FILENAME_MAX-1]=0;
     sharedmem->do_usbkey_input=local_do_usbkey_input;
     strncpy(sharedmem->usbkeydev,
-	gtk_entry_get_text(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child)),
+	gtk_entry_get_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(usbkeydev_combo)))),
 	FILENAME_MAX);
     sharedmem->usbkeydev[FILENAME_MAX-1]=0;
   
@@ -1758,31 +1738,55 @@ static void button_changed(GtkWidget *wd,gpointer button)
 
 
 
-/* Configure event callback for the S-meter */
-static gboolean smeter_configure_event(GtkWidget *wdg,GdkEventConfigure *ev)
+/* Draw callback for the S-meter : the background image (S-meter or sidetone
+   scale), then the needle on top of it */
+static gboolean smeter_draw_event(GtkWidget *wdg,cairo_t *cr,gpointer data)
 {
-  draw_smeter(signal_strength,1);
+  static T_U8 x1[101],y1[101],x2[101],y2[101];
+  static int i=1;
+  int value;
+
+  /* Is this the first call to this function ? */
+  if(i)
+  {
+    /* Precalculate the needle line coordinates for all possible meter values */
+    for(i=0;i<=100;i++)
+      calculate_smeter_needle_coordinates(i,&x1[i],&y1[i],&x2[i],&y2[i]);
+
+    i=0;
+  }
+
+  /* Make sure the value is bound */
+  value=signal_strength;
+  if(value<0)
+    value=0;
+  if(value>100)
+    value=100;
+
+  gdk_cairo_set_source_pixbuf(cr,sharedmem->sidetone_mode?
+		sidetone_bg_pixbuf:smeter_bg_pixbuf,0,0);
+  cairo_paint(cr);
+
+  /* Draw the needle on pixel centers, so a 1-pixel line stays sharp */
+  gdk_cairo_set_source_rgba(cr,&smeter_needle_color);
+  cairo_set_line_width(cr,1);
+  cairo_move_to(cr,x1[value]+.5,y1[value]+.5);
+  cairo_line_to(cr,x2[value]+.5,y2[value]+.5);
+  cairo_stroke(cr);
 
   return(TRUE);
 }
 
 
 
-/* Expose event callback for the S-meter */
-static gboolean smeter_expose_event(GtkWidget *wdg,GdkEventExpose *ev)
-{
-  return(smeter_configure_event(wdg,(GdkEventConfigure *)ev));
-}
-
-
-
 /* Mouse button press event callback for the S-meter */
-static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev)
+static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data)
 {
   if(ev->type==GDK_BUTTON_PRESS)	/* Filter out double-clicks here */
   {
     sharedmem->sidetone_mode=!sharedmem->sidetone_mode;
-    draw_smeter(signal_strength,1);
+    gtk_widget_queue_draw(smeter_drawingarea);
   }
 
   return(TRUE);
@@ -1790,28 +1794,21 @@ static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev)
 
 
 
-/* Configure event callback for the "morse key icon" */
-static gboolean morsekey_configure_event(GtkWidget *wdg,GdkEventConfigure *ev)
+/* Draw callback for the "morse key icon" */
+static gboolean morsekey_draw_event(GtkWidget *wdg,cairo_t *cr,gpointer data)
 {
-  gdk_draw_drawable(morsekey_drawingarea->window,morsekey_gc,
-		sharedmem->doiambic?iambickey_bg_pixmap:straightkey_bg_pixmap,
-		0,0,0,0,morsekey_width,morsekey_height);
+  gdk_cairo_set_source_pixbuf(cr,sharedmem->doiambic?
+		iambickey_bg_pixbuf:straightkey_bg_pixbuf,0,0);
+  cairo_paint(cr);
 
   return(TRUE);
 }
 
 
 
-/* Expose event callback for the "morse key icon" */
-static gboolean morsekey_expose_event(GtkWidget *wdg,GdkEventExpose *ev)
-{
-  return(morsekey_configure_event(wdg,(GdkEventConfigure *)ev));
-}
-
-
-
 /* Mouse button press event callback for the "morse key icon" */
-static gboolean morsekey_pressed_event(GtkWidget *wdg,GdkEventButton *ev)
+static gboolean morsekey_pressed_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data)
 {
   if(ev->type==GDK_BUTTON_PRESS)	/* Filter out double-clicks here */
   {
@@ -1827,7 +1824,8 @@ static gboolean morsekey_pressed_event(GtkWidget *wdg,GdkEventButton *ev)
 
 
 /* Mouse button release event callback for the "morse key icon" */
-static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev)
+static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev,
+	gpointer data)
 {
   if(ev->button==1)
     sharedmem->mouseinputbutton0=0;
@@ -1835,67 +1833,6 @@ static gboolean morsekey_released_event(GtkWidget *wdg,GdkEventButton *ev)
     sharedmem->mouseinputbutton1=0;
 
   return(TRUE);
-}
-
-
-
-/* Draw the S-meter (value is 0 -> 100). If full_refresh is asserted, the entire
-   S-meter area is redrawn. Otherwise, only the space occupied by the previous
-   needle is redrawn. */
-static void draw_smeter(int value,T_BOOL full_refresh)
-{
-  static int pn_x,pn_y,pn_w,pn_h;
-  static T_U8 x1[101],y1[101],x2[101],y2[101];
-  static int i=1;
-
-  /* Is this the first call to this function ? */
-  if(i)
-  {
-    full_refresh=1;	/* Make sure we start off by drawing everything */
-
-    /* Precalculate the needle line coordinates for all possible meter values */
-    for(i=0;i<=100;i++)
-      calculate_smeter_needle_coordinates(i,&x1[i],&y1[i],&x2[i],&y2[i]);
-
-    i=0;
-  }
-
-  /* Do we do a full refresh, or is it the first time we're called ? */
-  if(full_refresh)
-  {
-    pn_x=0;
-    pn_y=0;
-    pn_w=smeter_width;
-    pn_h=smeter_height;
-  }
-
-  /* Make sure the value is bound */
-  if(value>100)
-    value=100;
-  
-  /* Draw the background image first, or the part of it necessary to cover the
-     previous needle */
-  gdk_draw_drawable(smeter_drawingarea->window,smeter_gc,
-		sharedmem->sidetone_mode?sidetone_bg_pixmap:smeter_bg_pixmap,
-		pn_x,pn_y,pn_x,pn_y,pn_w,pn_h);
-
-  /* Draw the new needle on top of the background image */
-  gdk_draw_line(smeter_drawingarea->window,smeter_gc,x1[value],y1[value],
-		x2[value],y2[value]);
-
-  /* Calculate the coordinates of the smallest box that covers the line */
-  if(x1[value]<=x2[value])
-  { 
-    pn_x=x1[value]-1;
-    pn_w=x2[value]-x1[value]+3;
-  }
-  else if(x1[value]>x2[value])
-  { 
-    pn_x=x2[value]-1;
-    pn_w=x1[value]-x2[value]+3;
-  }
-  pn_y=y2[value];
-  pn_h=y1[value]-y2[value];
 }
 
 
@@ -1948,24 +1885,86 @@ static void calculate_smeter_needle_coordinates(int value,T_U8 *x1,T_U8 *y1,
 
 
 
+/* Attach a widget to a grid the way gtk_table_attach() did with a GtkTable :
+   columns left to right-1, rows top to bottom-1, the cell's attach options
+   and the padding around the widget */
+static void grid_attach(GtkWidget *grid,GtkWidget *child,int left,int right,
+	int top,int bottom,int xoptions,int yoptions,int xpadding,int ypadding)
+{
+  gtk_widget_set_hexpand(child,xoptions&ATTACH_EXPAND?TRUE:FALSE);
+  gtk_widget_set_vexpand(child,yoptions&ATTACH_EXPAND?TRUE:FALSE);
+  gtk_widget_set_halign(child,xoptions&ATTACH_FILL?GTK_ALIGN_FILL:
+	GTK_ALIGN_CENTER);
+  gtk_widget_set_valign(child,yoptions&ATTACH_FILL?GTK_ALIGN_FILL:
+	GTK_ALIGN_CENTER);
+  gtk_widget_set_margin_start(child,xpadding);
+  gtk_widget_set_margin_end(child,xpadding);
+  gtk_widget_set_margin_top(child,ypadding);
+  gtk_widget_set_margin_bottom(child,ypadding);
+  gtk_grid_attach(GTK_GRID(grid),child,left,top,right-left,bottom-top);
+}
+
+
+
+/* GtkAlignment's job : place one child in the space the container gets.
+   A scale of 1 stretches the child, otherwise it keeps its natural size at
+   the start (align < .5), center (.5) or end (> .5). align_add() puts the
+   child in. */
+static GtkAlign align_from(float align,float scale)
+{
+  if(scale>=1)
+    return(GTK_ALIGN_FILL);
+  return(align<.5?GTK_ALIGN_START:align>.5?GTK_ALIGN_END:GTK_ALIGN_CENTER);
+}
+
+static GtkWidget *align_new(float xalign,float yalign,float xscale,
+	float yscale)
+{
+  GtkWidget *box;
+
+  box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+
+  /* Expand only where it's packed or attached to expand, like GtkAlignment */
+  gtk_widget_set_hexpand(box,FALSE);
+  gtk_widget_set_vexpand(box,FALSE);
+  g_object_set_data(G_OBJECT(box),"cwirc-halign",
+	GINT_TO_POINTER(align_from(xalign,xscale)));
+  g_object_set_data(G_OBJECT(box),"cwirc-valign",
+	GINT_TO_POINTER(align_from(yalign,yscale)));
+  return(box);
+}
+
+static void align_add(GtkWidget *align,GtkWidget *child)
+{
+  gtk_widget_set_halign(child,
+	GPOINTER_TO_INT(g_object_get_data(G_OBJECT(align),"cwirc-halign")));
+  gtk_widget_set_valign(child,
+	GPOINTER_TO_INT(g_object_get_data(G_OBJECT(align),"cwirc-valign")));
+  gtk_box_pack_start(GTK_BOX(align),child,TRUE,TRUE,0);
+}
+
+
+
 /* Make an error popup with a message and an OK button */
 static void error_popup(char *message)
 {
   /* Create the popup window */
   popup_wd=gtk_dialog_new();
   gtk_window_set_title(GTK_WINDOW(popup_wd),"Error");
+  gtk_window_set_transient_for(GTK_WINDOW(popup_wd),GTK_WINDOW(wd));
 
   label=gtk_label_new(message);
-  gtk_box_pack_start(GTK_BOX(GTK_DIALOG(popup_wd)->vbox),label,TRUE,TRUE,0);
+  gtk_widget_set_margin_start(label,10);
+  gtk_widget_set_margin_end(label,10);
+  gtk_widget_set_margin_top(label,10);
+  gtk_widget_set_margin_bottom(label,10);
+  gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(popup_wd))),
+	label,TRUE,TRUE,0);
 
-  align_wdg=gtk_alignment_new(.5,.5,0,0);
-  gtk_box_pack_start(GTK_BOX(GTK_DIALOG(popup_wd)->action_area),align_wdg,
-	TRUE,TRUE,0);
-
-  button=gtk_button_new_with_label("Okay");
-  gtk_signal_connect_object(GTK_OBJECT(button),"clicked",
-	G_CALLBACK(gtk_widget_destroy),GTK_OBJECT(popup_wd));
-  gtk_container_add(GTK_CONTAINER(align_wdg),button);
+  /* The "Okay" button, or closing the popup, destroys it */
+  gtk_dialog_add_button(GTK_DIALOG(popup_wd),"Okay",GTK_RESPONSE_OK);
+  g_signal_connect(G_OBJECT(popup_wd),"response",
+	G_CALLBACK(gtk_widget_destroy),NULL);
 
   gtk_widget_show_all(popup_wd);
 }
@@ -2006,7 +2005,7 @@ static gint gtk_timeout(gpointer data)
   signal_strength_prev=signal_strength;
   signal_strength=(signal_strength+sharedmem->recv_signal)/2;
   if(signal_strength!=signal_strength_prev)
-    draw_smeter(signal_strength,0);
+    gtk_widget_queue_draw(smeter_drawingarea);
 
   /* Has the decoded morse line been updated ? */
   if(sharedmem->decoded_msg_updated)

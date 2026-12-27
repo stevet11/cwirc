@@ -6,7 +6,7 @@
 #   cmake --build build
 #   cmake --install build --prefix dist      (or see README.windows)
 #
-# Linux : the Makefile is the usual way, but this works too (needs GTK 2 and
+# Linux : the Makefile is the usual way, but this works too (needs GTK 3 and
 # ALSA development packages).
 
 cmake_minimum_required(VERSION 3.16...3.31)
@@ -77,7 +77,7 @@ if(WIN32)
   set(PLATFORM_LIBS winmm)
 else()
   find_package(PkgConfig REQUIRED)
-  pkg_check_modules(GTK2 REQUIRED IMPORTED_TARGET gtk+-2.0)
+  pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
   pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
   set(PLATFORM_SRCS ${SRC}/posix/platform_posix.c ${SRC}/posix/ipc_sysv.c)
   set(IO_SRCS ${SRC}/posix/sound_alsa.c ${SRC}/posix/serial_posix.c
@@ -112,7 +112,7 @@ if(WIN32)
     target_link_options(${FRONTEND} PRIVATE /ENTRY:mainCRTStartup)
   endif()
 else()
-  target_link_libraries(${FRONTEND} PRIVATE PkgConfig::GTK2 PkgConfig::ALSA)
+  target_link_libraries(${FRONTEND} PRIVATE PkgConfig::GTK3 PkgConfig::ALSA)
 endif()
 
 # ---- The practice sender extension

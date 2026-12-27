@@ -43,10 +43,10 @@ XCHAT_PLUGIN_INCLUDE_PATH=hexchat
 
 CFLAGS:=$(CFLAGS) -Wall -Wstrict-prototypes -O2 -D$(TARGET_OS)
 INCS=-I$(GEN) -I$(SRC) -I$(XCHAT_PLUGIN_INCLUDE_PATH)
-GTK_CFLAGS=`pkg-config --cflags gtk+-2.0`
+GTK_CFLAGS=`pkg-config --cflags gtk+-3.0`
 LDFLAGS:=$(LDFLAGS) -lm ${EXTRA_LDFLAGS}
 ALSA_LDFLAGS=`pkg-config --libs alsa`
-GTK_LDFLAGS=`pkg-config --libs gtk+-2.0`
+GTK_LDFLAGS=`pkg-config --libs gtk+-3.0`
 
 # Portable core, plus the POSIX platform layer
 PLUGIN_SRCS=		$(SRC)/plugin.c					\

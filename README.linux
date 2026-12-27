@@ -13,7 +13,7 @@ Debian and Ubuntu packages
 The GitHub releases have .deb packages for Debian 12 (bookworm), Debian 13
 (trixie), Ubuntu 22.04 and Ubuntu 24.04, for amd64 and arm64. Each release
 needs its own package, because their library package names differ. Install
-it with apt, which pulls in HexChat, GTK 2 and ALSA :
+it with apt, which pulls in HexChat, GTK 3 and ALSA :
 
     sudo apt install ./cwirc_2.1.1-1*deb13_amd64.deb
 
@@ -41,7 +41,7 @@ Building
 --------
 Install the build dependencies (Debian/Ubuntu) :
 
-    sudo apt install build-essential pkg-config libgtk2.0-dev libasound2-dev \
+    sudo apt install build-essential pkg-config libgtk-3-dev libasound2-dev \
                      hexchat
 
 Then build and install for your user (no root needed) :

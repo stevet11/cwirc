@@ -125,7 +125,7 @@ src/            portable code : plugin, frontend main, I/O loop, keyer,
                 decoder, frame encoding, settings file
 src/platform.h  OS services : processes, background tasks, paths, dirs
 src/iodev.h     sound output, serial port, periodic timer
-src/posix/      Linux/BSD : System V IPC, fork, ALSA, termios ioctls, GTK 2
+src/posix/      Linux/BSD : System V IPC, fork, ALSA, termios ioctls, GTK 3
 src/win32/      Windows : named shared memory and semaphores, threads,
                 CreateProcess, waveOut, COM ports, Win32 GUI
 

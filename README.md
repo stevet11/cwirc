@@ -39,7 +39,7 @@ install it with apt, which also installs HexChat:
 **Other Linux, or from source (HexChat):** build it for your user. No root is
 needed:
 
-    sudo apt install build-essential pkg-config libgtk2.0-dev libasound2-dev hexchat
+    sudo apt install build-essential pkg-config libgtk-3-dev libasound2-dev hexchat
     make
     make install
 

@@ -5,7 +5,7 @@ Maintainer: Steve Thielemann KX4XD <stevet11@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
                cmake,
                pkgconf | pkg-config,
-               libgtk2.0-dev,
+               libgtk-3-dev,
                libasound2-dev
 Standards-Version: 4.6.2
 Homepage: https://github.com/stevet11/cwirc

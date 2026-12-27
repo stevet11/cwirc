@@ -1,0 +1,125 @@
+# CWirc builds : Linux (make and CMake) and Windows (32-bit for mIRC, 64-bit,
+# and the installer with both). A tag v<version> also makes a GitHub release
+# with the installer : the version must match CMakeLists.txt's.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk2.0-dev libasound2-dev ninja-build
+
+      - name: Build with make
+        run: make
+
+      - name: Build with CMake
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 32-bit first : mIRC is 32-bit, and the installer carries its files
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Build 32-bit
+        run: |
+          cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-x86
+          cmake --install build-x86 --prefix dist-x86
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Inno Setup
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          "Using $($iscc.FullName)"
+          $iscc.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build 64-bit and the installer
+        run: |
+          $mirc32 = "$env:GITHUB_WORKSPACE/dist-x86/mirc" -replace '\\', '/'
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCWIRC_MIRC32_DIR=$mirc32"
+          cmake --build build
+          cmake --install build --prefix dist
+          cmake --build build --target installer
+          Get-ChildItem build\CWirc-*-setup.exe
+
+      # The end-to-end test needs a sound device, which the runners may not
+      # have : it reports, but doesn't fail the build
+      - name: Test (plugin and control panel, without IRC)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          .\build\cwirc_hostsim.exe dist\addons\cwirc.dll --send "VVV CQ CQ DE PARIS K" --wpm 15 --loopback --expect "CQ CQ DE PARIS K"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build-x86\cwirc_hostsim.exe dist-x86\mirc\cwirc.dll --mirc --send "VVV CQ CQ DE PARIS K" --wpm 15 --loopback --expect "CQ CQ DE PARIS K"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: build/CWirc-*-setup.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-files
+          path: |
+            dist/
+            dist-x86/mirc/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release
+
+      - name: Check the tag matches the version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(sed -n 's/^project(cwirc VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "tag $tag, CMakeLists.txt $version"
+          test "$tag" = "$version"
+          ls release/CWirc-"$version"-setup.exe
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/CWirc-*-setup.exe
+          generate_release_notes: true

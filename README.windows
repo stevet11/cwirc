@@ -82,6 +82,18 @@ installer is one more step ; it lands in build\CWirc-<version>-setup.exe :
 Configure build with -DCWIRC_MIRC32_DIR=<dist-x86>/mirc to put the 32-bit
 mIRC files in the installer too ; without them it skips a 32-bit mIRC.
 
+GitHub Actions does all of the above on every push
+(.github/workflows/build.yml) and keeps the installer with each run (the
+"windows-installer" artifact). To make a release : set the version in
+CMakeLists.txt (project(cwirc VERSION ...)), commit, then tag and push the
+tag, e.g.
+
+    git tag v2.1.0
+    git push origin v2.1.0
+
+The release job checks the tag matches the version, then attaches
+CWirc-<version>-setup.exe to a new GitHub release.
+
 Testing without IRC
 -------------------
 The build also makes build\cwirc_hostsim.exe, which loads the plugin the

@@ -1,5 +1,7 @@
 # CWirc — morse code over IRC
 
+[![Build](https://github.com/stevet11/cwirc/actions/workflows/build.yml/badge.svg)](https://github.com/stevet11/cwirc/actions/workflows/build.yml)
+
 CWirc sends and receives raw morse code over the internet, using IRC servers
 as reflectors. It works like a radio: you key morse with the mouse, a real
 straight key or paddle, or a USB key adapter. CWirc sends what you key, and
@@ -87,6 +89,10 @@ describes every setting.
   to test the plugin without IRC.
 - **Windows:** Visual Studio 2022 or its Build Tools, with CMake and Ninja.
   The installer needs Inno Setup 6. See [README.windows](README.windows).
+
+GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml))
+builds both on every push. The Windows installer is kept with each run. A
+`v<version>` tag also makes a release with the installer.
 
 The sources are in `src/` (shared code), `src/posix/` (Linux), `src/win32/`
 (Windows) and `src/mirc/` (the mIRC/AdiIRC adapter).

@@ -1,3 +1,18 @@
+2.1.1 (27/12/2026), by Steve Thielemann KX4XD:
+		- Debian and Ubuntu packages : Debian 12 and 13, Ubuntu 22.04
+		  and 24.04, on amd64 and arm64. The plugin goes in HexChat's
+		  system plugin folder ; a udev rule gives the logged-in user
+		  access to the HAM CWUSB key adapter.
+
+		- A manual page for cwirc_frontend.
+
+		- The About tab no longer shows the build date (so builds are
+		  reproducible), and credits 2.1.0.
+
+		- Windows : a "null" sound device, for tests and machines with
+		  no sound device. GitHub Actions builds and tests Linux,
+		  Windows and the packages on every push.
+
 2.1.0 (27/12/2026), by Steve Thielemann KX4XD:
 		- HexChat replaces X-Chat : the plugin uses the HexChat plugin
 		  API.

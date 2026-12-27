@@ -35,7 +35,7 @@ build)
     -cf - . | tar -C /tmp/cwirc/cwirc -xf -
   cd /tmp/cwirc/cwirc
 
-  # This release's version : 2.1.0-1~deb12 ...
+  # This release's version : 2.1.1-1~deb12 ...
   sed -i "1s/(\([^)]*\))/(\1$suffix)/" debian/changelog
   head -1 debian/changelog
 

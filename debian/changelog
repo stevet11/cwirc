@@ -1,3 +1,10 @@
+cwirc (2.1.1-1) unstable; urgency=medium
+
+  * CWirc 2.1.1 : packages for Debian and Ubuntu, a manual page for
+    cwirc_frontend, reproducible builds (no build date in the About tab).
+
+ -- Steve Thielemann KX4XD <stevet11@users.noreply.github.com>  Sun, 27 Dec 2026 17:30:00 -0500
+
 cwirc (2.1.0-1) unstable; urgency=medium
 
   * CWirc 2.1.0 : HexChat instead of X-Chat, ALSA sound, Windows, mIRC and

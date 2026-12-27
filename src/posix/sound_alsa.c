@@ -4,6 +4,7 @@
    See the COPYING file for details
 */
 #include <stdio.h>
+#include <string.h>
 #include <alsa/asoundlib.h>
 
 #include "iodev.h"
@@ -12,14 +13,16 @@
 
 static snd_pcm_t *pcm=NULL;
 static char errmsg[1100];
+static int paces=1;
 
 
 
 /* Open the ALSA PCM device (e.g. "default", "pipewire", "pulse", "hw:0") */
-/* ALSA's blocking write paces the I/O loop */
+/* ALSA's blocking write paces the I/O loop, except on the "null" device,
+   which takes everything at once */
 int cwirc_snd_paces(void)
 {
-  return(1);
+  return(paces);
 }
 
 
@@ -28,6 +31,7 @@ char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us)
 {
   int err;
 
+  paces=strcmp(device,"null")!=0;
   if((err=snd_pcm_open(&pcm,device,SND_PCM_STREAM_PLAYBACK,0))<0)
   {
     pcm=NULL;

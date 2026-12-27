@@ -27,6 +27,7 @@
 #include "keyer.h"
 #include "ipc.h"
 #include "platform.h"
+#include "iodev.h"
 #include "smeter.xpm"
 #include "sidetone.xpm"
 #include "straightkey.xpm"
@@ -66,6 +67,7 @@
 #define SIMULATE_SIGNAL_STRENGTH_TOGGLE_BUTTON		25
 #define SIMULATE_SPORADICE_TOGGLE_BUTTON		26
 #define PERSONAL_INFO_SAVE_BUTTON			27
+#define USBKEY_TOGGLE_BUTTON				28
 
 #define SMETER		1
 #define MORSEKEY	2
@@ -93,6 +95,7 @@ static GtkWidget *cwsound_zone;
 static GtkWidget *key_debounce_zone;
 static GtkWidget *sound_device_zone;
 static GtkWidget *serial_device_zone;
+static GtkWidget *usbkey_device_zone;
 static GtkWidget *ctcp_params_zone;
 static GtkWidget *callsign_zone;
 static GtkWidget *propag_sim_zone;
@@ -110,6 +113,7 @@ static GtkWidget *decoder_text_entry;
 static GtkWidget *decoder_wpm_label;
 static GtkWidget *snddev_text_entry;
 static GtkWidget *serialdev_text_entry;
+static GtkWidget *usbkeydev_combo;
 static GtkWidget *callsign_text_entry;
 static GtkWidget *gridsquare_text_entry;
 static GdkGC *smeter_gc;
@@ -129,6 +133,7 @@ static int signal_strength_prev=0;
 static int signal_strength=0;
 static T_BOOL local_do_mouse_input;
 static T_BOOL local_do_key_input;
+static T_BOOL local_do_usbkey_input;
 static T_BOOL local_do_snddev_output;
 static T_BOOL local_do_sounder_output;
 static int local_cwsound;
@@ -161,6 +166,7 @@ static void extension_program_button_clicked(GtkWidget *wd,gpointer data);
 static void debounce_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void recv_buffering_changed(GtkWidget *wd,GtkSpinButton *spinner);
 static void button_changed(GtkWidget *wd,gpointer button);
+static void add_usbkey_device(const char *spec,const char *name,void *combo);
 static gboolean smeter_configure_event(GtkWidget *wdg,GdkEventConfigure *ev);
 static gboolean smeter_expose_event(GtkWidget *wdg,GdkEventExpose *ev);
 static gboolean smeter_pressed_event(GtkWidget *wdg,GdkEventButton *ev);
@@ -194,6 +200,7 @@ int cwirc_ui(int ext_shmid)
   /* Save some internal values locally, so we can control when they change */
   local_do_mouse_input=sharedmem->do_mouse_input;
   local_do_key_input=sharedmem->do_key_input;
+  local_do_usbkey_input=sharedmem->do_usbkey_input;
   local_do_snddev_output=sharedmem->do_snddev_output;
   local_do_sounder_output=sharedmem->do_sounder_output;
   local_cwsound=sharedmem->cwsound;
@@ -1152,6 +1159,31 @@ int cwirc_ui(int ext_shmid)
   gtk_entry_set_text(GTK_ENTRY(serialdev_text_entry),sharedmem->serialdev);
   gtk_box_pack_start(GTK_BOX(vbox2),serialdev_text_entry,FALSE,TRUE,0);
 
+  /* Create the "USB keyer" check button and its device entry (with the USB
+     mice and keyboards to pick from), inside the vbox */
+  vbox2=gtk_vbox_new(FALSE,0);
+  gtk_box_pack_start(GTK_BOX(vbox),vbox2,TRUE,TRUE,5);
+
+  button=gtk_check_button_new_with_label("USB keyer");
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button),
+	local_do_usbkey_input?TRUE:FALSE);
+  g_signal_connect(G_OBJECT(button),"clicked",
+		G_CALLBACK(button_changed),(gpointer)USBKEY_TOGGLE_BUTTON);
+  gtk_box_pack_start(GTK_BOX(vbox2),button,FALSE,TRUE,0);
+
+  usbkey_device_zone=gtk_alignment_new(0,.5,1,0);
+  gtk_widget_set_sensitive(usbkey_device_zone,local_do_usbkey_input?
+	TRUE:FALSE);
+  gtk_box_pack_start(GTK_BOX(vbox2),usbkey_device_zone,FALSE,TRUE,0);
+
+  usbkeydev_combo=gtk_combo_box_entry_new_text();
+  cwirc_usbkey_list(add_usbkey_device,usbkeydev_combo);
+  gtk_entry_set_max_length(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child),
+	FILENAME_MAX-1);
+  gtk_entry_set_text(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child),
+	sharedmem->usbkeydev);
+  gtk_container_add(GTK_CONTAINER(usbkey_device_zone),usbkeydev_combo);
+
   /* Create a save/change button inside an alignment widget, inside the table */
   align_wdg=gtk_alignment_new(.5,.5,0,0);
   gtk_table_attach(GTK_TABLE(table),align_wdg,5,6,0,1,
@@ -1393,6 +1425,17 @@ static void recv_buffering_changed(GtkWidget *wd,GtkSpinButton *spinner)
 
 
 
+/* Add a USB device to the USB keyer device list */
+static void add_usbkey_device(const char *spec,const char *name,void *combo)
+{
+  char buf[300];
+
+  snprintf(buf,sizeof(buf),"%s %s",spec,name);
+  gtk_combo_box_append_text(GTK_COMBO_BOX(combo),buf);
+}
+
+
+
 /* GTK callback when any of the panel's simple, toggle or radio button change */
 static void button_changed(GtkWidget *wd,gpointer button)
 {
@@ -1558,6 +1601,11 @@ static void button_changed(GtkWidget *wd,gpointer button)
     strncpy(sharedmem->serialdev,
   	gtk_entry_get_text(GTK_ENTRY(serialdev_text_entry)),FILENAME_MAX);
     sharedmem->serialdev[FILENAME_MAX-1]=0;
+    sharedmem->do_usbkey_input=local_do_usbkey_input;
+    strncpy(sharedmem->usbkeydev,
+	gtk_entry_get_text(GTK_ENTRY(GTK_BIN(usbkeydev_combo)->child)),
+	FILENAME_MAX);
+    sharedmem->usbkeydev[FILENAME_MAX-1]=0;
   
     /* Tell the I/O process to reconfigure itself */
     sharedmem->reconfigure_io_process=1;
@@ -1567,6 +1615,12 @@ static void button_changed(GtkWidget *wd,gpointer button)
   
     /* Save the settings in the configuration file */
     cwirc_save_rcfile(cwirc_rcfile_path());
+    break;
+
+  case USBKEY_TOGGLE_BUTTON:
+    /* The "USB keyer" toggle changed state */
+    local_do_usbkey_input=button_active;
+    gtk_widget_set_sensitive(usbkey_device_zone,button_active?TRUE:FALSE);
     break;
 
   case REPLY_TO_CTCP_TOGGLE_BUTTON:

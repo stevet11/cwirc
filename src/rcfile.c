@@ -17,6 +17,7 @@
 #include "cwirc.h"
 #include "grid.h"
 #include "cwio.h"
+#include "iodev.h"
 #include "cwdecoder.h"
 #include "platform.h"
 
@@ -90,6 +91,8 @@ static char cwoutput[LINE_MAX_SIZE];
 static char cwsound[LINE_MAX_SIZE];
 static char snddev[LINE_MAX_SIZE];
 static char serialdev[LINE_MAX_SIZE];
+static char usbkeydev[LINE_MAX_SIZE];
+static int usbkey;
 static char keytype[LINE_MAX_SIZE];
 static char iambicmode[LINE_MAX_SIZE];
 static int midelementmodeB;
@@ -141,6 +144,8 @@ void restore_default_settings(void)
   strcpy(cwsound,DEFAULT_CWSOUND);
   strcpy(snddev,DEFAULT_SNDDEV);
   strcpy(serialdev,DEFAULT_SERIALDEV);
+  strcpy(usbkeydev,USBKEY_DEFAULT_DEVICE);
+  usbkey=0;
   strcpy(keytype,DEFAULT_KEYTYPE);
   strcpy(iambicmode,DEFAULT_IAMBICMODE);
   midelementmodeB=DEFAULT_MIDELEMENTMODEB;
@@ -291,6 +296,8 @@ char *cwirc_parse_rcfile(const char *rcfile)
       else if(!strcmp(var,"cwsound")) strptr=cwsound;
       else if(!strcmp(var,"snddev")) strptr=snddev;
       else if(!strcmp(var,"serialdev")) strptr=serialdev;
+      else if(!strcmp(var,"usbkeydev")) strptr=usbkeydev;
+      else if(!strcmp(var,"usbkey")) intptr=&usbkey;
       else if(!strcmp(var,"keytype")) strptr=keytype;
       else if(!strcmp(var,"iambicmode")) strptr=iambicmode;
       else if(!strcmp(var,"midelementmodeB")) intptr=&midelementmodeB;
@@ -495,6 +502,16 @@ static char *check_parameters(void)
     sprintf(errmsg,"autowordspacing must be 0 or 1.");
     return(errmsg);
   }
+  if(usbkey!=0 && usbkey!=1)
+  {
+    sprintf(errmsg,"usbkey must be 0 or 1.");
+    return(errmsg);
+  }
+  if(usbkey && !usbkeydev[0])
+  {
+    sprintf(errmsg,"USB keyer device not defined.");
+    return(errmsg);
+  }
   if(invertpaddles!=0 && invertpaddles!=1)
   {
     sprintf(errmsg,"invertpaddles must be 0 or 1.");
@@ -620,6 +637,9 @@ void load_internal_vars_from_rcfile_values(void)
   sharedmem->snddev[FILENAME_MAX-1]=0;
   strncpy(sharedmem->serialdev,serialdev,FILENAME_MAX);
   sharedmem->serialdev[FILENAME_MAX-1]=0;
+  sharedmem->do_usbkey_input=usbkey;
+  strncpy(sharedmem->usbkeydev,usbkeydev,FILENAME_MAX);
+  sharedmem->usbkeydev[FILENAME_MAX-1]=0;
   sharedmem->doiambic=(keytype[0]=='i');
   sharedmem->iambicmode=(iambicmode[0]=='A'?0:iambicmode[0]=='B'?1:
 			iambicmode[3]=='m'?2:3);
@@ -687,6 +707,8 @@ char *cwirc_save_rcfile(const char *rcfile)
   fprintf(fd,"cwsound=%s\n",sharedmem->cwsound==0?"beeps":"sounder_clicks");
   fprintf(fd,"snddev=%s\n",sharedmem->snddev);
   fprintf(fd,"serialdev=%s\n",sharedmem->serialdev);
+  fprintf(fd,"usbkey=%d\n",sharedmem->do_usbkey_input?1:0);
+  fprintf(fd,"usbkeydev=%s\n",sharedmem->usbkeydev);
   fprintf(fd,"debounce=%d\n",sharedmem->debounce);
   fprintf(fd,"keytype=%s\n",sharedmem->doiambic?"iambic":"straight");
   fprintf(fd,"iambicmode=%s\n",sharedmem->iambicmode==0?"A":

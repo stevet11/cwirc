@@ -70,6 +70,7 @@ FRONTEND_SRCS=		$(SRC)/frontend.c				\
 			$(SRC)/posix/sound_alsa.c			\
 			$(SRC)/posix/serial_posix.c			\
 			$(SRC)/posix/timer_posix.c			\
+			$(SRC)/posix/usbkey_evdev.c			\
 			$(SRC)/posix/gui_gtk.c
 
 PRACTICE_SRCS=		practice/cw_practice.c				\
@@ -156,7 +157,7 @@ clean:
 
 ########## RELEASE ONLY SECTION ################################################
 SRCFILES=	COPYING Changelog Makefile CMakeLists.txt README LISEZMOI	\
-		RELEASE_NOTES README.hexchat README.windows FRAME_FORMAT.md	\
+		RELEASE_NOTES README.hexchat README.windows README.usbkey FRAME_FORMAT.md	\
 		schematics/rs232_key_connection.jpg			\
 		schematics/cw_oscillator.jpg				\
 		src hexchat/hexchat-plugin.h practice/cw_practice.c	\

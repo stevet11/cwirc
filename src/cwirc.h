@@ -38,6 +38,7 @@ struct cwirc_shm_block
 
   char snddev[FILENAME_MAX];
   char serialdev[FILENAME_MAX];
+  char usbkeydev[FILENAME_MAX];	/* USB keyer : see iodev.h */
 
   T_BOOL sidetone_mode;		/* 0==send cw normally, 1==sidetone mode */
 
@@ -45,6 +46,7 @@ struct cwirc_shm_block
   T_BOOL do_key_input;
   T_BOOL do_snddev_output;
   T_BOOL do_sounder_output;
+  T_BOOL do_usbkey_input;	/* Read a USB keyer too */
   T_U8 cwsound;			/* 0==beeps, 1==sounder clicks */
   
   T_U16 cwchannel[5];		/* The preset channels */

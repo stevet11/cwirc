@@ -31,6 +31,7 @@
 #include "keyer.h"
 #include "ipc.h"
 #include "platform.h"
+#include "iodev.h"
 #include "xpm.h"
 #include "smeter.xpm"
 #include "sidetone.xpm"
@@ -59,6 +60,7 @@ enum
   ID_MOUSEINPUT,ID_KEYINPUT,ID_BOTHINPUT,ID_SNDDEVOUTPUT,ID_SOUNDEROUTPUT,
   ID_BOTHOUTPUT,ID_CWSOUND_BEEPS,ID_CWSOUND_CLICKS,ID_DEBOUNCE,
   ID_RECV_BUFFERING,ID_SNDDEV,ID_SERIALDEV,ID_IO_CONFIG_SAVE,
+  ID_USBKEY,ID_USBKEYDEV,
   ID_EXTENSION0=300
 };
 
@@ -80,7 +82,8 @@ enum
   Z_CALLSIGN=1<<10,
   Z_PROPAG_SIM=1<<11,
   Z_SPORADICE=1<<12,
-  Z_DEFAULT_SIGNAL=1<<13
+  Z_DEFAULT_SIGNAL=1<<13,
+  Z_USBKEY_DEVICE=1<<14
 };
 
 #define MAX_CONTROLS	160
@@ -118,6 +121,7 @@ static HWND decoder_text_entry;
 static HWND decoder_wpm_button;
 static HWND snddev_entry;
 static HWND serialdev_entry;
+static HWND usbkeydev_entry;
 static HWND callsign_entry;
 static HWND gridsquare_entry;
 static HWND propag_sim_frame;
@@ -130,6 +134,7 @@ static int signal_strength=0;
 
 static T_BOOL local_do_mouse_input;
 static T_BOOL local_do_key_input;
+static T_BOOL local_do_usbkey_input;
 static T_BOOL local_do_snddev_output;
 static T_BOOL local_do_sounder_output;
 static int local_cwsound;
@@ -418,6 +423,7 @@ int cwirc_ui(int ext_shmid)
   /* Save some internal values locally, so we can control when they change */
   local_do_mouse_input=sharedmem->do_mouse_input;
   local_do_key_input=sharedmem->do_key_input;
+  local_do_usbkey_input=sharedmem->do_usbkey_input;
   local_do_snddev_output=sharedmem->do_snddev_output;
   local_do_sounder_output=sharedmem->do_sounder_output;
   local_cwsound=sharedmem->cwsound;
@@ -559,6 +565,17 @@ static void list_sound_devices(HWND cb)
 
 
 /* Fill the serial device list with the system's COM ports */
+/* Add a USB device to the USB keyer device list */
+static void add_usbkey_device(const char *spec,const char *name,void *cb)
+{
+  char buf[300];
+
+  snprintf(buf,sizeof(buf),"%s %s",spec,name);
+  combo_add((HWND)cb,buf);
+}
+
+
+
 static void list_serial_devices(HWND cb)
 {
   HKEY key;
@@ -774,20 +791,29 @@ static void build_pages(void)
   spinner(ID_RECV_BUFFERING,100,3000,local_recv_buffering,100,0,370,84,80);
 
   building_zones=Z_SOUND_DEVICE;
-  label("Sound device",470,12,240,18);
-  snddev_entry=combo(ID_SNDDEV,1,470,32,240);
+  label("Sound device",466,12,180,18);
+  snddev_entry=combo(ID_SNDDEV,1,466,32,180);
   SendMessageW(snddev_entry,CB_LIMITTEXT,FILENAME_MAX-1,0);
   list_sound_devices(snddev_entry);
   set_text(snddev_entry,sharedmem->snddev);
   building_zones=Z_SERIAL_DEVICE;
-  label("Serial device",470,64,240,18);
-  serialdev_entry=combo(ID_SERIALDEV,1,470,84,240);
+  label("Serial device",466,64,180,18);
+  serialdev_entry=combo(ID_SERIALDEV,1,466,84,180);
   SendMessageW(serialdev_entry,CB_LIMITTEXT,FILENAME_MAX-1,0);
   list_serial_devices(serialdev_entry);
   set_text(serialdev_entry,sharedmem->serialdev);
   building_zones=0;
 
-  button(ID_IO_CONFIG_SAVE,"Change/Save",726,48,110,28);
+  check(ID_USBKEY,"USB keyer",local_do_usbkey_input,656,12,180);
+  building_zones=Z_USBKEY_DEVICE;
+  usbkeydev_entry=combo(ID_USBKEYDEV,1,656,32,184);
+  SendMessageW(usbkeydev_entry,CB_LIMITTEXT,FILENAME_MAX-1,0);
+  SendMessageW(usbkeydev_entry,CB_SETDROPPEDWIDTH,S(320),0);
+  cwirc_usbkey_list(add_usbkey_device,usbkeydev_entry);
+  set_text(usbkeydev_entry,sharedmem->usbkeydev);
+  building_zones=0;
+
+  button(ID_IO_CONFIG_SAVE,"Change/Save",730,80,110,28);
 
   /* ---- About ---- */
   new_page("About");
@@ -812,6 +838,7 @@ static void build_pages(void)
   set_zone(Z_DEBOUNCE,local_do_key_input);
   set_zone(Z_SOUND_DEVICE,local_do_snddev_output);
   set_zone(Z_SERIAL_DEVICE,local_do_key_input || local_do_sounder_output);
+  set_zone(Z_USBKEY_DEVICE,local_do_usbkey_input);
   set_zone(Z_CTCP_PARAMS,local_reply_to_ctcp);
   set_zone(Z_CALLSIGN,local_send_callsign_with_cw ||
 	local_give_callsign_in_ctcp_reply);
@@ -1144,6 +1171,8 @@ static void io_config_save(void)
   sharedmem->recv_buffering=local_recv_buffering;
   get_text(snddev_entry,sharedmem->snddev,FILENAME_MAX);
   get_text(serialdev_entry,sharedmem->serialdev,FILENAME_MAX);
+  sharedmem->do_usbkey_input=local_do_usbkey_input;
+  get_text(usbkeydev_entry,sharedmem->usbkeydev,FILENAME_MAX);
 
   /* Tell the I/O process to reconfigure itself */
   sharedmem->reconfigure_io_process=1;
@@ -1339,6 +1368,11 @@ static void command(int id,int code,HWND ctl)
     set_zone(Z_SOUND_DEVICE,1);
     set_zone(Z_SERIAL_DEVICE,1);
     set_zone(Z_CWSOUND,1);
+    break;
+
+  case ID_USBKEY:
+    local_do_usbkey_input=on;
+    set_zone(Z_USBKEY_DEVICE,on);
     break;
 
   case ID_CWSOUND_BEEPS: local_cwsound=0; break;

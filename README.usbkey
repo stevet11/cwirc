@@ -1,0 +1,75 @@
+CWirc - USB keyer input
+=======================
+
+Few computers have a serial port anymore. CWirc can also read a USB key
+adapter that shows up as a mouse or a keyboard (a USB HID device), such as
+the "HAM CWUSB" straight key adapter (USB id 34bf:ff0b), or a paddle adapter
+that sends the Ctrl keys (like the VBand and Vail adapters).
+
+  left mouse button, Left Ctrl     dit paddle / straight key
+  right or middle button, Right Ctrl   dah paddle
+
+So a straight key adapter works in straight key mode, and a paddle adapter
+works with CWirc's iambic keyer (and "invert paddles") as usual.
+
+
+Setting it up
+-------------
+
+In the control panel, I/O configuration page : tick "USB keyer", pick the
+device from the list (or type it), then Change/Save. The device can be :
+
+  34bf:ff0b          the USB vendor:product ids (the default)
+  34bf:ff0b HAM ...  the same, as the list shows them
+  CWUSB              part of the device's name
+  /dev/input/event5  (Linux) an event device
+
+or in the settings file (~/.cwircrc, %APPDATA%\CWirc\cwircrc) :
+
+  usbkey=1
+  usbkeydev=34bf:ff0b
+
+The USB keyer works alongside the mouse and the serial key (they all key
+CWirc). If the keyer isn't plugged in, CWirc says so once, then keeps
+looking for it every second : it can be unplugged and plugged back in.
+
+
+Linux
+-----
+
+CWirc takes the keyer over (it "grabs" it), so its clicks and keys don't
+reach the desktop, wherever the mouse pointer is.
+
+Input devices are only readable by root and the "input" group. Rather than
+joining "input" (which lets every program read every keyboard), give the
+logged-in user access to just the keyer with a udev rule :
+
+  echo 'SUBSYSTEM=="input", ATTRS{idVendor}=="34bf", ATTRS{idProduct}=="ff0b", TAG+="uaccess"' \
+	| sudo tee /etc/udev/rules.d/70-cwirc-usbkey.rules
+  sudo udevadm control --reload && sudo udevadm trigger
+
+(use your keyer's ids, from lsusb). No need to log out.
+
+
+Windows
+-------
+
+No drivers or permissions needed. CWirc reads the keyer wherever the mouse
+pointer is and whichever window has the focus, apart from the real mouse.
+
+But Windows has no way to keep one device's input from the desktop, so a
+keyer that sends mouse clicks still clicks wherever the pointer is : leave the
+pointer somewhere harmless, like the CWirc panel's title bar. Keyers that send
+the Ctrl keys are harmless anywhere.
+
+In a virtual machine, pass the keyer through to the VM (VMware : VM >
+Removable Devices) : keying through the host's mouse adds the VM's delays.
+
+
+Timing
+------
+
+The keyer reports at the rate it asks for : the HAM CWUSB asks to be polled
+every 10ms, which is fine for a straight key. On Linux, usbhid's mousepoll
+and kbpoll parameters can make that 1 to 2ms. tests/hostsim's "--timing"
+modes measure CWirc's side (see README.windows).

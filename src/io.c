@@ -49,6 +49,7 @@
 static T_BOOL snd_open=0;
 static T_BOOL serial_open=0;
 static T_BOOL timer_open=0;
+static T_BOOL usbkey_open=0;
 static struct cwirc_extension_api *ext_sharedmem;
 static cwirc_task_t io_task=0;
 static int io_task_args[2];
@@ -68,6 +69,9 @@ static T_BOOL read_straight_key_serial(void);
 static T_BOOL read_iambic_key_serial(double ticklen);
 static T_BOOL read_straight_key_mouse(void);
 static T_BOOL read_iambic_key_mouse(double ticklen);
+static T_BOOL read_usbkey(double ticklen,double *retry_ms);
+static char *open_usbkey_dev(char *usbkeydev);
+static void close_usbkey_dev(void);
 static int set_sounder_line(T_BOOL state);
 static int wait_next_tick(void);
 static void send_errmsg(char const *fmt,...);
@@ -144,6 +148,8 @@ static int io_process(int shmid,int ext_shmid)
   T_BOOL remote_keys;
   T_BOOL serialkey=0;
   T_BOOL mousekey=0;
+  T_BOOL usbkey=0;
+  double usbkey_retry_ms=0;
   T_BOOL key=0;
   T_BOOL key_prev=0;
   T_BOOL key_evts_send=0;
@@ -258,6 +264,14 @@ static int io_process(int shmid,int ext_shmid)
       process_in_error=1;
       continue;
     }
+
+    /* Open the USB keyer if we need to. Not being able to isn't fatal : it
+       may get plugged in later, and we keep trying */
+    usbkey=0;
+    usbkey_retry_ms=1000;
+    if(sharedmem->do_usbkey_input &&
+	(errormsg=open_usbkey_dev(sharedmem->usbkeydev))!=NULL)
+      send_errmsg("Error : %s\n",errormsg);
   
     /* Main loop */
     while(!sharedmem->reconfigure_io_process && !process_in_error &&
@@ -441,9 +455,13 @@ static int io_process(int shmid,int ext_shmid)
           mousekey=sharedmem->doiambic?read_iambic_key_mouse(ticklen):
 				read_straight_key_mouse();
 
+        /* Read the USB keyer if we need to */
+        usbkey=sharedmem->do_usbkey_input?read_usbkey(ticklen,
+		&usbkey_retry_ms):0;
+
         /* Combine all the key inputs and the "key" from the extension API */
         key_prev=key;
-        key=serialkey || mousekey || ext_sharedmem->in_key;
+        key=serialkey || mousekey || usbkey || ext_sharedmem->in_key;
 
         /* If we're in sidetone mode, silence the key input flags used to
            determine the events to send. Otherwise, make them follow the real
@@ -837,6 +855,64 @@ static T_BOOL read_iambic_key_mouse(double ticklen)
 
 
 
+/* Read the USB keyer, as a straight or an iambic key, like the mouse. If it
+   isn't open (unplugged, or not there to start with), try opening it again
+   every second. */
+static T_BOOL read_usbkey(double ticklen,double *retry_ms)
+{
+  static struct cwirc_keyer_state is={0};
+  T_BOOL b0=0,b1=0,dit,dah;
+
+  if(!usbkey_open)
+  {
+    if((*retry_ms-=ticklen)>0)
+      return(0);
+    *retry_ms=1000;
+    if(open_usbkey_dev(sharedmem->usbkeydev)!=NULL)
+      return(0);
+  }
+
+  if(cwirc_usbkey_read(&b0,&b1)==-1)
+  {
+    usbkey_open=0;		/* It went away */
+    *retry_ms=1000;
+  }
+
+  if(!sharedmem->doiambic)
+    return(b0 || b1);
+
+  dit=sharedmem->invertpaddles?b1:b0;
+  dah=sharedmem->invertpaddles?b0:b1;
+  return(cwirc_run_keyer(&is,dit,dah,sharedmem->wpm,sharedmem->iambicmode,
+	sharedmem->do_midelementmodeB,sharedmem->do_ditmemory,
+	sharedmem->do_dahmemory,sharedmem->do_autocharspacing,
+	sharedmem->do_autowordspacing,sharedmem->dit_weight,ticklen));
+}
+
+
+
+/* Open the USB keyer. Return NULL or an error message */
+static char *open_usbkey_dev(char *usbkeydev)
+{
+  char *err;
+
+  if((err=cwirc_usbkey_open(usbkeydev))==NULL)
+    usbkey_open=1;
+  return(err);
+}
+
+
+
+/* Close the USB keyer */
+static void close_usbkey_dev(void)
+{
+  if(usbkey_open)
+    cwirc_usbkey_close();
+  usbkey_open=0;
+}
+
+
+
 /* Open the sound device. Return codes :
     NULL : no error
     error message */
@@ -958,4 +1034,5 @@ static void cleanup(void)
   close_rtc_dev();
   close_snd_dev();
   close_serial_dev();
+  close_usbkey_dev();
 }

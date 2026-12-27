@@ -33,6 +33,9 @@
 #include <dlfcn.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <linux/input.h>
 #endif
 
 #include "hexchat-plugin.h"
@@ -443,10 +446,25 @@ static void reset_decoder(void)
   pump_until(NULL,300);
 }
 
-/* How key() presses the key : posting the mouse messages to the key control
-   (CWirc only), or as real mouse input (Windows' input path too ; needs the
-   interactive desktop, and moves the mouse pointer) */
-static int use_sendinput=0;
+#endif
+
+
+
+/* ---- Keying ---- */
+
+/* How key() presses the key :
+     post    posting the mouse messages to the key control (CWirc only)
+     input   real mouse input over the key control (Windows' input path too ;
+             needs the interactive desktop, and moves the mouse pointer)
+     usbkey  real mouse input away from the key control, for the USB keyer
+             (with the "injected" USB keyer device)
+     fifo    Linux input events written to a FIFO, for the USB keyer (with the
+             FIFO as the USB keyer device) */
+enum {KEY_POST,KEY_INPUT,KEY_USBKEY,KEY_FIFO};
+static int key_mode=KEY_POST;
+#ifndef _WIN32
+static int key_fifo=-1;
+#endif
 
 /* Actual key events, for --timing : time and state */
 #define MAX_KEYED 1024
@@ -454,24 +472,36 @@ static double keyed_t[MAX_KEYED];
 static int keyed_down[MAX_KEYED];
 static int nb_keyed;
 
-/* Put the mouse pointer over the key, with the panel on top */
-static void point_at_key(void)
+#ifdef _WIN32
+/* Put the mouse pointer over the key, or away from it (over the panel's
+   top left corner), with the panel on top */
+static void point_at_key(int on_key)
 {
   RECT rc;
 
   SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
   SetForegroundWindow(panel);
-  GetWindowRect(key_wdg,&rc);
-  SetCursorPos((rc.left+rc.right)/2,(rc.top+rc.bottom)/2);
+  if(on_key)
+  {
+    GetWindowRect(key_wdg,&rc);
+    SetCursorPos((rc.left+rc.right)/2,(rc.top+rc.bottom)/2);
+  }
+  else
+  {
+    GetWindowRect(panel,&rc);
+    SetCursorPos(rc.left+60,rc.top+12);	/* The title bar */
+  }
   pump_until(NULL,300);
 }
+#endif
 
 /* Hold the (straight) key down or up for ms, while pumping */
 static void key(int down,double ms)
 {
   double end;
 
-  if(use_sendinput)
+#ifdef _WIN32
+  if(key_mode==KEY_INPUT || key_mode==KEY_USBKEY)
   {
     INPUT in;
 
@@ -483,6 +513,20 @@ static void key(int down,double ms)
   else
     PostMessageW(key_wdg,down?WM_LBUTTONDOWN:WM_LBUTTONUP,down?MK_LBUTTON:0,
 	MAKELPARAM(10,10));
+#else
+  {
+    struct input_event ev[2];
+
+    memset(ev,0,sizeof(ev));
+    ev[0].type=EV_KEY;
+    ev[0].code=BTN_LEFT;
+    ev[0].value=down;
+    ev[1].type=EV_SYN;
+    ev[1].code=SYN_REPORT;
+    if(key_fifo==-1 || write(key_fifo,ev,sizeof(ev))!=sizeof(ev))
+      printf("cannot write to the key FIFO\n");
+  }
+#endif
   if(nb_keyed<MAX_KEYED)
   {
     keyed_t[nb_keyed]=now_ms();
@@ -496,6 +540,36 @@ static void key(int down,double ms)
   }
   while(now_ms()<end);
 }
+
+/* Key a fixed pattern of presses and gaps of various lengths, like a
+   straight key at 10 to 30 WPM */
+static void send_timing_pattern(void)
+{
+  static const int downs[]={40,60,120,180,50,90,250,70,150,45};
+  static const int ups[]={40,60,90,150,55,200,45,120,75};
+  int i;
+
+  key(0,300);
+  for(i=0;i<60;i++)
+  {
+    key(1,downs[i%10]);
+    key(0,ups[i%9]);
+  }
+  key(0,500);
+}
+
+/* Print the keying as it actually happened : ms down (+) and up (-) */
+static void print_keyed(void)
+{
+  int i;
+
+  printf("KEYED");
+  for(i=1;i+1<nb_keyed;i++)
+    printf(" %+.1f",(keyed_down[i]?1:-1)*(keyed_t[i+1]-keyed_t[i]));
+  printf("\n");
+}
+
+
 
 static const char *morse(char c)
 {
@@ -536,34 +610,6 @@ static void send_text(const char *text,double wpm)
   }
 }
 
-/* Key a fixed pattern of presses and gaps of various lengths, like a
-   straight key at 10 to 30 WPM */
-static void send_timing_pattern(void)
-{
-  static const int downs[]={40,60,120,180,50,90,250,70,150,45};
-  static const int ups[]={40,60,90,150,55,200,45,120,75};
-  int i;
-
-  key(0,300);
-  for(i=0;i<60;i++)
-  {
-    key(1,downs[i%10]);
-    key(0,ups[i%9]);
-  }
-  key(0,500);
-}
-
-/* Print the keying as it actually happened : ms down (+) and up (-) */
-static void print_keyed(void)
-{
-  int i;
-
-  printf("KEYED");
-  for(i=1;i+1<nb_keyed;i++)
-    printf(" %+.1f",(keyed_down[i]?1:-1)*(keyed_t[i+1]-keyed_t[i]));
-  printf("\n");
-}
-#endif
 
 
 
@@ -601,7 +647,9 @@ int main(int argc,char *argv[])
   {
     fprintf(stderr,"Usage: %s <plugin> [--send TEXT] [--wpm N] [--rx FILE] "
 	"[--loopback] [--expect TEXT]\n"
-	"Windows : [--extension NAME] [--sendinput] [--timing post|input]\n",
+	"Windows : [--extension NAME] [--sendinput] "
+	"[--timing post|input|usbkey]\n"
+	"Linux : [--timing fifo:PATH]\n",
 	argv[0]);
     return(2);
   }
@@ -614,12 +662,31 @@ int main(int argc,char *argv[])
     else if(!strcmp(argv[i],"--loopback")) loopback=1;
 #ifdef _WIN32
     else if(!strcmp(argv[i],"--extension") && i+1<argc) extension=argv[++i];
+    else if(!strcmp(argv[i],"--sendinput")) key_mode=KEY_INPUT;
     else if(!strcmp(argv[i],"--timing") && i+1<argc)
     {
       timing=1;
-      use_sendinput=!strcmp(argv[++i],"input");
+      i++;
+      key_mode=!strcmp(argv[i],"input")?KEY_INPUT:
+		!strcmp(argv[i],"usbkey")?KEY_USBKEY:KEY_POST;
     }
-    else if(!strcmp(argv[i],"--sendinput")) use_sendinput=1;
+#else
+    else if(!strcmp(argv[i],"--timing") && i+1<argc &&
+	!strncmp(argv[i+1],"fifo:",5))
+    {
+      /* The frontend opens the FIFO as the USB keyer (usbkeydev in the rc
+         file) : make it, and keep it open both ways so it never reads EOF */
+      const char *path=argv[++i]+5;
+
+      timing=1;
+      key_mode=KEY_FIFO;
+      unlink(path);
+      if(mkfifo(path,0600) || (key_fifo=open(path,O_RDWR))==-1)
+      {
+        fprintf(stderr,"cannot make the FIFO %s\n",path);
+        return(2);
+      }
+    }
 #endif
     else
     {
@@ -689,13 +756,15 @@ int main(int argc,char *argv[])
   /* 2. Key some morse, or the timing pattern */
   if((send!=NULL || timing) && key_wdg!=NULL)
   {
+    static const char *mode_names[]={"PostMessage","SendInput on the key",
+	"SendInput for the USB keyer","FIFO"};
+
     reset_decoder();
-    if(use_sendinput)
-      point_at_key();
+    if(key_mode==KEY_INPUT || key_mode==KEY_USBKEY)
+      point_at_key(key_mode==KEY_INPUT);
     if(timing)
     {
-      printf("keying the timing pattern (%s) ...\n",
-	use_sendinput?"SendInput":"PostMessage");
+      printf("keying the timing pattern (%s) ...\n",mode_names[key_mode]);
       send_timing_pattern();
       print_keyed();
     }
@@ -720,6 +789,21 @@ int main(int argc,char *argv[])
 
     /* Frames go out every 2s : wait for the last one */
     pump_until(NULL,3000);
+    check(nb_frames>0,"keying sends CW frames to the channel");
+    for(i=0;i<nb_frames;i++)
+      printf("TX %s\n",frames[i]);
+  }
+#endif
+
+#ifndef _WIN32
+  /* 2. Key the timing pattern into the USB keyer FIFO */
+  if(timing)
+  {
+    pump_until(NULL,1500);		/* Let the I/O process open the FIFO */
+    printf("keying the timing pattern (FIFO) ...\n");
+    send_timing_pattern();
+    print_keyed();
+    pump_until(NULL,3000);		/* Frames go out every 2s */
     check(nb_frames>0,"keying sends CW frames to the channel");
     for(i=0;i<nb_frames;i++)
       printf("TX %s\n",frames[i]);

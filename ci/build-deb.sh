@@ -64,8 +64,14 @@ test)
   ext=$(dpkg -L cwirc | grep '/cwirc/extensions/cw_practice$' || true)
   check "${ext:-/usr/lib/<arch>/cwirc/extensions/cw_practice}"
   check /usr/lib/udev/rules.d/70-cwirc-usbkey.rules
-  check "$(ls /usr/share/doc/cwirc/MANUAL* 2>/dev/null || echo /usr/share/doc/cwirc/MANUAL)"
-  check "$(ls /usr/share/man/man1/cwirc_frontend.1* 2>/dev/null || echo /usr/share/man/man1/cwirc_frontend.1)"
+  # The docs and the manual page : in the package (Ubuntu's minimized images
+  # tell dpkg to skip /usr/share/doc and /usr/share/man when installing)
+  in_package() {
+    if dpkg-deb -c "$deb" | grep -q "$1"; then echo "ok   $1 (in the package)"
+    else echo "FAIL $1 not in the package"; fail=1; fi
+  }
+  in_package ./usr/share/doc/cwirc/MANUAL
+  in_package ./usr/share/man/man1/cwirc_frontend.1
   # HexChat looks for plugins in its own folder : the plugin must be there
   hexchat_dir=$(dpkg -L hexchat | grep '/hexchat/plugins$' | head -1 || true)
   if [ -n "$hexchat_dir" ] && [ "$(dirname "$plugin")" != "$hexchat_dir" ]; then

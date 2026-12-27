@@ -1,5 +1,6 @@
 /* hostsim - a stand-in for HexChat, to test the CWirc plugin end to end
    without IRC.
+   (c) Steve Thielemann KX4XD - 2026
 
    It loads the plugin the way HexChat does, then :
      1. runs /CW and waits for the frontend to say "CWirc enabled!"

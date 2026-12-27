@@ -1,5 +1,5 @@
 %define name cwirc
-%define version 2.0.0
+%define version 2.1.0
 %define release 1
 
 Summary: X-Chat Morse plugin
@@ -46,7 +46,7 @@ rm -rf $RPM_BUILD_ROOT
 %{_prefix}/lib/xchat/plugins/cwirc.so
 %{_prefix}/bin/cwirc_frontend
 %{_prefix}/lib/cwirc/extensions
-%doc README LISEZMOI Changelog COPYING schematics/cw_oscillator.jpg schematics/rs232_key_connection.jpg
+%doc README.md MANUAL README.linux README.usbkey LISEZMOI Changelog COPYING schematics/cw_oscillator.jpg schematics/rs232_key_connection.jpg
 
 %changelog
 * Mon Jan 12 2004 P.P. Coupard <pcoupard@easyconnect.fr>

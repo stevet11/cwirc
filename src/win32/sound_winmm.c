@@ -1,4 +1,5 @@
 /* CWirc - sound output, Windows version (waveOut)
+   (c) Steve Thielemann KX4XD - 2026
 
    The I/O loop produces sound in ticks of 64 frames (1.45ms), paced by the
    timer (see cwirc_snd_paces()) : waveOut doesn't pace it well (in a VM, small

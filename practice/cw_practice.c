@@ -1,5 +1,6 @@
 /* cw_practice - CWirc extension that sends blocks of text or random code
    groups as morse, for code practice.
+   (c) Steve Thielemann KX4XD - 2026
 
    CWirc lists every executable in its extensions directory as a button on the
    "Extensions" area of its main tab. Clicking this one starts sending; clicking

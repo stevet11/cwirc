@@ -1,4 +1,5 @@
 /* CWirc - IPC routines, Windows version
+   (c) Steve Thielemann KX4XD - 2026
 
    The rest of CWirc identifies shared memory blocks and semaphore sets by an
    int, as with System V IPC. Here that int names Windows objects in the

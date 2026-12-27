@@ -1,4 +1,5 @@
 ##### CWirc for HexChat - build settings ######################################
+# CWirc (c) Pierre-Philippe Coupard ; changed by Steve Thielemann KX4XD - 2026. GNU GPL
 # Defaults install everything for the current user, no root needed :
 #   - the plugin goes into HexChat's per-user addons directory, so HexChat
 #     loads it automatically at startup
@@ -18,7 +19,7 @@ EXTRA_LDFLAGS?=
 
 ################################################################################
 
-VERSION=2.0.0
+VERSION=2.1.0
 
 # Windows is built with CMake and MSVC instead : see README.windows
 
@@ -156,8 +157,8 @@ clean:
 			$(RM) -rf release
 
 ########## RELEASE ONLY SECTION ################################################
-SRCFILES=	COPYING Changelog Makefile CMakeLists.txt README LISEZMOI	\
-		RELEASE_NOTES README.hexchat README.windows README.usbkey FRAME_FORMAT.md installer/cwirc.iss	\
+SRCFILES=	COPYING Changelog Makefile CMakeLists.txt README.md MANUAL LISEZMOI	\
+		RELEASE_NOTES README.linux README.windows README.usbkey FRAME_FORMAT.md installer/cwirc.iss	\
 		schematics/rs232_key_connection.jpg			\
 		schematics/cw_oscillator.jpg				\
 		src hexchat/hexchat-plugin.h practice/cw_practice.c	\

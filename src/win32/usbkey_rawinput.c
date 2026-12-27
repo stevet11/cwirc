@@ -1,4 +1,5 @@
 /* CWirc - USB keyer input, Windows version (Raw Input)
+   (c) Steve Thielemann KX4XD - 2026
 
    Raw Input tells which device each click or key comes from, so the keyer is
    read wherever the mouse pointer is and whichever window has the focus, and

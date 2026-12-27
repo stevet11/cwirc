@@ -1,4 +1,5 @@
 /* CWirc - sound output through ALSA (works with PipeWire and PulseAudio)
+   (c) Steve Thielemann KX4XD - 2026
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details

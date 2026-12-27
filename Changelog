@@ -1,3 +1,35 @@
+2.1.0 (27/12/2026), by Steve Thielemann KX4XD:
+		- HexChat replaces X-Chat : the plugin uses the HexChat plugin
+		  API.
+
+		- Sound goes through ALSA (so PipeWire and PulseAudio work)
+		  instead of OSS ; the "sound device" setting is an ALSA PCM
+		  name. /dev/rtc isn't needed any more.
+
+		- Windows port : HexChat 64-bit, with a native Windows control
+		  panel, waveOut sound and COM port keys and sounders.
+
+		- mIRC and AdiIRC support : the plugin as a DLL, driven by a
+		  script (cwirc.mrc).
+
+		- Windows installer : finds HexChat, mIRC and AdiIRC and
+		  installs CWirc for the ones picked.
+
+		- USB keyer input : keyers that show up as a USB mouse or
+		  keyboard (Linux evdev, Windows Raw Input).
+
+		- New extension : cw_practice, which sends practice text or
+		  code groups.
+
+		- Clicking an extension's button while it runs stops it.
+
+		- CW is no longer sent from a server tab or status window
+		  (it went to a nick named after the network) ; /CWLOCK only
+		  locks onto a channel or a query.
+
+		- 64-bit fixes, a buffer overflow fix in the config file
+		  error messages, the Debian build fixes.
+
 2.0.0 (20/05/2006):
 		- Added an entry to disable the decoder
 

@@ -1,5 +1,7 @@
 /* CWirc - X-Chat plugin for sending and receiving raw morse code over IRC
    (c) Pierre-Philippe Coupard - 18/06/2003
+   Changed by Steve Thielemann KX4XD - 2026 : HexChat, Windows, mIRC/AdiIRC, USB keyers
+   (the changes since CWirc 2.0.0 are in the git history)
 
    Graphical user interface, native Windows version. Same panel as the GTK
    one (posix/gui_gtk.c) : keep the two in step.

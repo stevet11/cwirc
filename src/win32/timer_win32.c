@@ -1,4 +1,5 @@
 /* CWirc - periodic timer, Windows version
+   (c) Steve Thielemann KX4XD - 2026
 
    Uses a high resolution waitable timer (Windows 10 1803 and later) against
    absolute deadlines from the performance counter, so the tick rate doesn't

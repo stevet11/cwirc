@@ -1,4 +1,5 @@
 /* CWirc - I/O devices used by the I/O task (io.c)
+   (c) Steve Thielemann KX4XD - 2026
 
    POSIX   : posix/sound_alsa.c, posix/serial_posix.c, posix/timer_posix.c,
              posix/usbkey_evdev.c

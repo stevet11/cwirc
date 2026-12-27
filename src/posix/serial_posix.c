@@ -1,4 +1,5 @@
 /* CWirc - serial port key input / sounder output, POSIX version
+   (c) Steve Thielemann KX4XD - 2026
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details

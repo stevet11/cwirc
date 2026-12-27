@@ -1,4 +1,5 @@
 /* CWirc - platform services
+   (c) Steve Thielemann KX4XD - 2026
 
    Everything CWirc needs from the operating system that differs between
    POSIX (Linux, BSD) and Windows goes through these functions. The POSIX

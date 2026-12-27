@@ -1,5 +1,6 @@
 /* CWirc - periodic timer, POSIX version. Replaces the old /dev/rtc periodic
    interrupts, which need root on modern systems.
+   (c) Steve Thielemann KX4XD - 2026
 
    This program is distributed under the terms of the GNU General Public License
    See the COPYING file for details

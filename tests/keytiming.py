@@ -1,5 +1,7 @@
 """Compare the keying hostsim did (KEYED line) with what CWirc sent (TX frames).
 
+(c) Steve Thielemann KX4XD - 2026. GNU GPL : see COPYING.
+
 Usage: cwirc_hostsim cwirc.dll --timing post|input > out.txt
        python3 tests/keytiming.py out.txt
 """

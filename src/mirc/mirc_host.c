@@ -1,4 +1,5 @@
 /* CWirc - mIRC (and AdiIRC) host for the plugin
+   (c) Steve Thielemann KX4XD - 2026
 
    mIRC has no plugin API like HexChat's : its scripts call DLL routines with
    $dll(). So CWirc for mIRC is the HexChat plugin (plugin.c, unchanged) on

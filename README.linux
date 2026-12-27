@@ -1,25 +1,12 @@
-CWirc 2.0.0 for HexChat and modern Linux
-========================================
+CWirc on Linux (HexChat)
+========================
 
-(For Windows, see README.windows.)
+(For Windows, see README.windows ; for using CWirc, see MANUAL.)
 
-This is the CWirc 2.0.0 morse code plugin by Pierre-Philippe Coupard (F8EJF),
-updated to build and run on current Linux distributions. The original README
-still describes how to use it; this file only covers what changed.
-
-What changed
-------------
-- X-Chat is gone : the plugin now uses the HexChat plugin API.
-- OSS (/dev/dsp) is gone : sound goes through ALSA, so it works with
-  PipeWire and PulseAudio. The "sound device" setting is now an ALSA PCM name
-  ("default", "pipewire", "pulse", "hw:0" ...). Old configs that say /dev/dsp
-  are switched to "default" automatically.
-- /dev/rtc (which needs root today) is gone : when CWirc only drives an
-  external sounder, a monotonic clock timer paces it instead.
-- 64-bit fixes (pointer/int casts in GTK callbacks), a buffer overflow fix in
-  config file error messages, the Debian build fixes.
-- Clicking an extension's button while it runs now stops it.
-- New extension : cw_practice, which sends practice text or code groups.
+CWirc runs on current Linux distributions as a HexChat plugin, with ALSA
+sound (so PipeWire and PulseAudio work). This file covers building and
+installing it there, the cw_practice extension, and the practice bot and
+test tools. What changed since CWirc 2.0.0 is in Changelog.
 
 Building
 --------

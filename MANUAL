@@ -1,22 +1,26 @@
-                          CWirc X-Chat morse plugin
-                          -------------------------
-                                   2.0.0
-                                   -----
+                     CWirc - raw morse code over IRC
+                     -------------------------------
+                                  2.1.0
+                                  -----
 
-                                   F8EJF
-                Pierre-Philippe Coupard <pcoupard@skynet.be>
-                                 20/05/2006
+           for HexChat (Linux, Windows), mIRC and AdiIRC (Windows)
+
+              F8EJF - Pierre-Philippe Coupard <pcoupard@skynet.be>
+                     wrote CWirc, up to 2.0.0 (20/05/2006)
+          KX4XD - Steve Thielemann : 2.1.0 (27/12/2026), the HexChat,
+                Windows, mIRC/AdiIRC and USB keyer support
 
 
 
-  CWirc is a plugin for the X-Chat IRC client to transmit raw morse code over
-the internet using IRC servers as reflectors. The transmitted morse code can be
-received in near real-time by other X-Chat clients with the CWirc plugin. CWirc
-tries to emulate a standard amateur radio rig : it sends and receives morse
-over virtual channels, and it can listen to multiple senders transmitting on
-the same channel. Morse code is keyed locally using a straight or iambic key
-connected to a serial port, or using the mouse buttons, and the sound is played
-through the soundcard, or through an external sounder.
+  CWirc is a plugin for the HexChat, mIRC and AdiIRC IRC clients to transmit
+raw morse code over the internet using IRC servers as reflectors. The
+transmitted morse code can be received in near real-time by other CWirc users,
+whatever IRC client they use. CWirc tries to emulate a standard amateur radio
+rig : it sends and receives morse over virtual channels, and it can listen to
+multiple senders transmitting on the same channel. Morse code is keyed locally
+using a straight or iambic key connected to a serial port or a USB key
+adapter, or using the mouse buttons, and the sound is played through the
+soundcard, or through an external sounder.
 
   Note that CWirc doesn't do any morse decoding : it simply transmits and
 receives morse code timing events. A standard IRC user on the same IRC channel
@@ -27,42 +31,53 @@ transmitted. Only other CWirc users can receive what you send.
 
 1 - Installing CWirc
 
-  - Edit the Makefile to set the target OS (LINUX, FREEBSD or NETBSD) and the
-    installation paths for the CWirc binaries.
+  - Linux, with HexChat : see README.linux. In short : install the build
+    dependencies, then "make" and "make install" (for your user, no root
+    needed).
 
-  - Build the program by typing "make"
+  - Windows, with HexChat, mIRC or AdiIRC : run the CWirc setup program. It
+    finds the IRC clients and installs CWirc for the ones you pick. See
+    README.windows.
 
-  - Install the plugin and its frontend program by typing "make install" as root
+  - USB key adapters : see README.usbkey.
 
 
 
 2 - Using CWirc
 
-    CWirc is composed of two parts : a X-Chat plugin stub that intercept and
-  sends morse frames as IRC text, and a frontend application that interacts
-  with the user through a graphical interface. The frontend application is
-  meant to be loaded by the plugin only, and cannot be used as a standalone
-  program.
+    CWirc is composed of two parts : a plugin stub inside your IRC client,
+  that intercepts and sends morse frames as IRC text, and a frontend
+  application (cwirc_frontend) that interacts with the user through a
+  graphical interface. The frontend application is meant to be started by the
+  plugin only, and cannot be used as a standalone program.
 
-    To use CWirc, it is necessary that X-Chat loads the plugin part first.
-  Normally, the CWirc plugin is installed in the X-Chat plugins directory as
-  "cwirc.so" and is automatically loaded by X-Chat at startup. You can verify
-  it's loaded properly by going in the "Windows" --> "Plugins and Scripts" menu
-  in X-Chat and checking that CWirc appears in the list.
-  
-    When the "cwirc.so" file is loaded, it adds a new command to X-Chat, called
-  "/CW" (you can do "/HELP CW" to verify this), and it also adds a "CWirc"
-  button in the userlist buttons (if you don't see it, try enabling "Userlist
-  button enabled" in the "Preferences -> User list" menu. The "/CW" command or
-  the "CWirc" button enable and disable the plugin. Note that CWirc should
-  have no incidence whatsoever on your normal IRC chatting on any channel, but
-  it will always silently filter out incoming morse frames, whether it is
-  enabled or not, so you can chat normally on a morse-dedicated IRC channel
-  even with the plugin disabled.
+    To use CWirc, the IRC client needs to load the plugin part first :
+
+  - HexChat : the plugin ("cwirc.so" on Linux, "cwirc.dll" on Windows) is
+    installed in HexChat's addons folder, and HexChat loads it automatically
+    at startup. You can verify it's loaded properly by going in the
+    "Window" --> "Plugins and Scripts" menu and checking that CWirc appears in
+    the list.
+
+  - mIRC and AdiIRC : the plugin is "cwirc.dll", driven by a script,
+    "cwirc.mrc", in a "cwirc" folder of the client's settings folder. The
+    setup program adds the script to the ones the client loads at startup ;
+    by hand, it's "/load -rs <folder>\cwirc\cwirc.mrc".
+
+    When the plugin is loaded, it adds a new command to the IRC client, called
+  "/CW". In HexChat, it also adds a "CWirc" button in the userlist buttons (if
+  you don't see it, enable the userlist buttons in HexChat's preferences) ;
+  in mIRC and AdiIRC, there's a "CWirc (morse code)" entry in the right-click
+  menu of channels and queries. The "/CW" command or the "CWirc" button
+  enable and disable the plugin. Note that CWirc should have no incidence
+  whatsoever on your normal IRC chatting on any channel, but it will always
+  silently filter out incoming morse frames, whether it is enabled or not, so
+  you can chat normally on a morse-dedicated IRC channel even with the plugin
+  disabled.
 
     When enabling the plugin, the frontend application is called and the CWirc
-  control panel appears outside of X-Chat. In the control panel, there are six
-  tabs: the main tab for regular use, as well as the keyer settings,
+  control panel appears outside of the IRC client. In the control panel, there
+  are six tabs: the main tab for regular use, as well as the keyer settings,
   simulation, personal information, I/O configuration and "about" tabs.
 
 
@@ -460,7 +475,8 @@ transmitted. Only other CWirc users can receive what you send.
         To key morse code, you can use the mouse by clicking on the mouse keying
       zone (see above), a real morse key connected to a serial port (see below)
       or both. If you choose "real key" or "both", the "Serial device" setting
-      needs to be set.
+      needs to be set. A USB key adapter keys CWirc as well, whatever this
+      setting says, when "USB keyer" is ticked (see 2.5.8).
 
 
     2.5.2 - The CW output setting
@@ -477,10 +493,9 @@ transmitted. Only other CWirc users can receive what you send.
             as well. The reason is that weak signals, below a certain threshold,
             will simply not be played on the sounder.
 
-      NOTE: the "sounder" option (external sounder as sole CW output) isn't
-            available under FreeBSD or NetBSD, as these OSes don't provide a
-            proper /dev/rtc implementation, therefore CWirc always needs the
-            soundcard to pace itself.
+      NOTE: with the "sounder" option (external sounder as sole CW output),
+            a timer paces CWirc instead of the soundcard. It's available under
+            Linux and Windows.
 
 
     2.5.3 - The CW sound setting
@@ -531,44 +546,44 @@ transmitted. Only other CWirc users can receive what you send.
     2.5.6 - Sound device
 
         If "CW output" is set to "soundcard" or "both", this tells CWirc which
-      sound device to use to access the soundcard. Usually it's "/dev/dsp" under
-      Linux, "/dev/dsp0.0" under FreeBSD, or "/dev/audio0" under NetBSD, if you
-      only have one soundcard.
+      sound device to play on :
 
-      NOTE: if you want to use the aRts daemon with CWirc, you can with
-            the artsdsp wrapper and some tinkering, at the expense of sound
-            latency:
+      - Linux : an ALSA PCM name. "default" goes through PipeWire or
+        PulseAudio when the system runs one ; "pipewire", "pulse", "hw:0" ...
+        name others. Settings from older versions that name an OSS device
+        (/dev/dsp ...) are switched to "default" automatically.
 
-            - In the KDE sound system preferences, enable the sound system if
-              not already enabled of course, enable "Run with the highest
-              possible priority (realtime priority)" and set the sound buffer
-              slider to the lowest possible level.
-
-            - As root, rename the "cwirc_frontend" binary (usually installed in
-              /usr/bin or /usr/local/bin) to "cwirc_frontend.REAL"
-
-            - As root, edit a new shell script called "cwirc_frontend" where
-              the real frontend binary was, with the following lines in it:
-
-                #!/bin/sh
-                artsdsp cwirc_frontend.REAL $*
-
-              and make it executable by invoking
-
-                chmod +x cwirc_frontend
-
-            - Restart CWirc and ensure the sound device is set to "/dev/dsp".
-              The sound should then be redirected to the aRts sound daemon.
+      - Windows : "default" is the system's default output ; the list shows
+        the other devices (a device number or part of a name works too).
 
 
     2.5.7 - Serial device
 
         If "CW input" is set to "real key" or "both", or "CW output" is set to
       "sounder" or "both", this tells CWirc which serial device the real morse
-      key and/or the sounder are connected to. Use /dev/ttyS0 for COM1,
-      /dev/ttyS1 for COM2 ... under Linux, or /dev/cuaa0 for COM1, /dev/cuaa1
-      for COM2 ... under FreeBSD, or /dev/tty00 for COM1, /dev/tty01 for
-      COM2 ... under NetBSD.
+      key and/or the sounder are connected to :
+
+      - Linux : /dev/ttyS0 for COM1, /dev/ttyS1 for COM2 ..., /dev/ttyUSB0
+        for a USB serial adapter.
+
+      - Windows : COM1, COM3 ... (USB serial adapters included ; the list
+        shows the ports Windows knows).
+
+
+    2.5.8 - USB keyer
+
+        Tick "USB keyer" to key with a USB key adapter that shows up as a mouse
+      or a keyboard, such as the HAM CWUSB straight key adapter (USB id
+      34bf:ff0b, the default), or a paddle adapter that sends the Ctrl keys.
+      The left mouse button or Left Ctrl key is the dit paddle or straight key,
+      the right (or middle) button or Right Ctrl key the dah paddle. The device
+      setting picks the adapter : its USB ids (vvvv:pppp), part of its name,
+      or, under Linux, its /dev/input event device. If the adapter isn't
+      plugged in, CWirc says so once and keeps looking for it.
+
+        See README.usbkey for details, including the Linux permissions, and
+      why, under Windows, a keyer that sends mouse clicks also clicks wherever
+      the mouse pointer is.
 
 
   2.6 - Conducting QSOs in an IRC channel
@@ -582,6 +597,9 @@ transmitted. Only other CWirc users can receive what you send.
     every 2 seconds. Similarly, your CWirc client will receive incoming morse
     sent in encoded lines. Note that morse received on channels other than the
     one you are currently ignored will be silently ignored.
+
+      CWirc only sends from a channel or a private chat (query) window : keying
+    in a server tab or status window doesn't send anything, and CWirc says so.
 
     IMPORTANT: CWirc uses a protocol that looks very much like high-speed
                garbage to non-CWirc users. Please be considerate and do NOT use
@@ -730,29 +748,10 @@ transmitted. Only other CWirc users can receive what you send.
   tones, since the only information available with a single data line is the
   presence or absence of signal.
 
-  NOTE: if you set "CW output" to "sounder" (available under Linux only), CWirc
-        will not be able to use the soundcard to pace itself. As a result, it
-        will try to use your computer's real-time clock instead, through the
-        /dev/rtc interface. There are however several things you need to do to
-        allow a user program like CWirc to use /dev/rtc :
-
-        - Enable "Enhanced Real Time Clock Support" in the Linux kernel, either
-          as a module or compiled in
-
-        - Set permissions to open the /dev/rtc device file read-only as a normal
-          user
-
-        - Allow CWirc to ask /dev/rtc to generate 1024 interrupts per second by
-          typing the following command in a console, as root :
-
-            echo 1024 > /proc/sys/dev/rtc/max-user-freq
-
-          (The easiest it to put that line in a bootup script, so it's always
-          set up correctly each time you restart the machine.)
-
-        If you use the soundcard output as well as the sounder, there is no
-        need to do any of the above, as CWirc will automatically use the
-        soundcard to synchronize itself whenever possible.
+  NOTE: if you set "CW output" to "sounder", CWirc can't use the soundcard to
+        pace itself, so a timer does. (Versions before 2.1.0 needed the Linux
+        /dev/rtc interface, set up by root, for this : that's no longer the
+        case.)
 
 
 
@@ -763,8 +762,11 @@ transmitted. Only other CWirc users can receive what you send.
   to receive audio synchronously as you hear it, and key as you'd key.
 
     If you have extension programs installed, an extra tab will appear in CWirc
-  so that you can start it. Note that only one extension can be running at
-  any given time.
+  so that you can start it ; clicking its button again stops it. Note that only
+  one extension can be running at any given time.
+
+    CWirc comes with one extension, cw_practice, which sends practice text or
+  random code groups : see README.linux.
 
 
 
@@ -774,17 +776,17 @@ transmitted. Only other CWirc users can receive what you send.
   strictly identical to the one used by CWCom for Windows, by MRX Software
   (http://www.mrx.com.au/d_cwcom.htm). Consequently, if you already use CWCom
   in Windows with a key and/or a sounder connected to a serial port, you won't
-  need to modify anything to your hardware setup to use CWirc in Unix.
+  need to modify anything to your hardware setup to use CWirc.
 
 
 
-7 - Solving the scratchy sound problem
+7 - Solving the scratchy sound problem (Linux)
 
     On some machines with low-end or integrated sound devices (typically SiS,
   i8x0 or VIA sound devices), CWirc may start to sound very nasty when the
   system gets loaded, even only a little. If you experience sound cuts and
   "scratchy" noises, try to set the CWirc frontend executable (usually
-  /usr/bin/cwirc_frontend or /usr/local/bin/cwirc_frontend) suid root, by
+  ~/.local/bin/cwirc_frontend or /usr/local/bin/cwirc_frontend) suid root, by
   issuing the following commands as root:
 
     chown root <CWirc frontend install path>/cwirc_frontend
@@ -822,31 +824,19 @@ transmitted. Only other CWirc users can receive what you send.
 
 8 - FAQ
 
-  Q: When setting "CW output" to "sounder", when I try to enable the plugin, it
-     says "Error : cannot open /dev/rtc." but I'm sure my kernel has real-time
-     clock support, rtc support is setup properly and I have proper permissions
-     to access /dev/rtc.
-
-  A: Programs that use /dev/rtc, like VMware or mplayer, have exclusive control
-     over the real-time clock and need to be stopped first before using CWirc.
-     Try to do "lsof /dev/rtc" to check what process is currently using
-     /dev/rtc.
-
-  Q: When setting "CW output" to "sounder", when I try to enable the plugin, it
-     says "cannot set /dev/rtc to generate 1024 interrupts per second."
-
-  A: By default, the Linux kernel won't let non-root programs instruct the
-     real-time clock to generate more than 64 interrupts per second. CWirc
-     needs 1024, so it's necessary that you tell the kernel to lift that safety
-     restriction. For details, see the section above on using a sounder. If you
-     can't change the kernel setting, because you don't have root access to the
-     box for example, you'll have to use the soundcard as well.
-
-  Q: When I try to enable CWirc, X-Chat tells me "CWirc : error : cannot
-     execute "cwirc_frontend" ".
+  Q: When I try to enable CWirc, HexChat (Linux) tells me "CWirc : error :
+     cannot execute "cwirc_frontend" ".
 
   A: cwirc_frontend is the executable for the CWirc frontend. It needs to be
-     in your search PATH for the plugin to be able to start it.
+     in your search PATH for the plugin to be able to start it ("make install"
+     puts it in ~/.local/bin by default). Under Windows, it needs to stay in
+     the "cwirc" folder the setup program put it in.
+
+  Q: When I key, CWirc says "cw isn't sent from this window"
+
+  A: You're keying in a server tab or a status window, which isn't somewhere
+     morse can be sent to. Switch to a channel or a query, or /CWLOCK onto
+     one.
 
   Q: When I key, after a short while, the IRC server kicks me out
 
@@ -896,19 +886,6 @@ transmitted. Only other CWirc users can receive what you send.
      users in private, DCC CHAT to them, or create another IRC channel, so
      regular IRC users aren't bothered.
 
-  Q: Why isn't the "sounder" option available under FreeBSD or NetBSD, in the
-     "CW output" setting ?
-
-  A: Normally, CWirc uses the soundcard to pace itself, i.e. it takes advantage
-     of the fact that it takes a very precise amount of time to play a chunk of
-     audio. With the "sounder" option, the soundcard isn't used at all.
-     Therefore, CWirc has to use another precise timing source. Under Linux,
-     it's possible to use the /dev/rtc interface for this. Under FreeBSD or
-     NetBSD, there is no such interface natively, and the rtc kernel module
-     available as Linux emulation isn't complete and lacks some of the
-     functions used by CWirc. As a result, the "sounder" option is simply
-     disabled under these OSes.
-
   Q: What is this DOT thing in the decoder language selection ?
 
   A: DOT code isn't a language but an old telegraph code directly derived from
@@ -929,15 +906,18 @@ transmitted. Only other CWirc users can receive what you send.
 
 9 - Contributions
 
-    If you feel like improving the plugin, please send me your changes, I'll
-  glady incorporate them. Also, if you run have an IRC server and would like to
-  dedicate a channel to morse users, please let me know so I can post the
-  address of your server for others to use. I personally use irc.freenode.net,
-  which is a nice permissive IRC server.
+    If you feel like improving CWirc, changes are welcome : see README.md for
+  where the project lives now. Also, if you run an IRC server and would like
+  to dedicate a channel to morse users, please let us know so others can find
+  it.
 
 
 
 10 - Credits
+
+    CWirc was written by Pierre-Philippe Coupard F8EJF, up to version 2.0.0.
+  Version 2.1.0 (HexChat, ALSA, Windows, mIRC/AdiIRC, USB keyers) is by Steve
+  Thielemann KX4XD.
 
     Many thanks to the following people :
 

@@ -1,3 +1,8 @@
+/* CWirc - (c) Pierre-Philippe Coupard
+   Changed by Steve Thielemann KX4XD - 2026 : HexChat, Windows, mIRC/AdiIRC, USB keyers
+   (the changes since CWirc 2.0.0 are in the git history)
+*/
+
 /* This program takes a mono / 16 bit WAV file on its standard input (or the
    file named as second argument) and writes, on its standard output (or into
    the file named as third argument),

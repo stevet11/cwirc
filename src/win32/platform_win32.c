@@ -1,4 +1,5 @@
 /* CWirc - platform services, Windows version
+   (c) Steve Thielemann KX4XD - 2026
 
    Paths are UTF-8 everywhere in CWirc ; they're converted to UTF-16 for the
    wide Windows APIs here. (The frontend and the extensions also run with the

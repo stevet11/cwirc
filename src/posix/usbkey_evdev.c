@@ -1,4 +1,5 @@
 /* CWirc - USB keyer input, Linux version (evdev)
+   (c) Steve Thielemann KX4XD - 2026
 
    Reads the keyer's input event devices (a HID keyer usually has a mouse and
    a keyboard interface : all the ones that match are used), and grabs them so

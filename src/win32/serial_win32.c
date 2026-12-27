@@ -1,4 +1,5 @@
 /* CWirc - serial port key input / sounder output, Windows version
+   (c) Steve Thielemann KX4XD - 2026
 
    The "Serial device" setting is a port name : COM1, COM12 ... (\\.\COM12
    works too). USB serial adapters show up as COM ports in the Device

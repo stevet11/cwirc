@@ -1,4 +1,5 @@
 ; CWirc for mIRC (and AdiIRC) - send and receive raw morse code over IRC
+; (c) Steve Thielemann KX4XD - 2026
 ;
 ; This script goes with cwirc.dll, cwirc_frontend.exe and extensions\ in
 ; the same folder. Load it with /load -rs <folder>\cwirc.mrc (the installer

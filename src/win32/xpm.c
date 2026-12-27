@@ -1,5 +1,8 @@
 /* CWirc - minimal XPM decoder, so the Windows GUI can use the same images
-   as the GTK one. Handles what CWirc's images use : 1 or 2 characters per
+   as the GTK one.
+   (c) Steve Thielemann KX4XD - 2026
+
+   Handles what CWirc's images use : 1 or 2 characters per
    pixel, "c #RRGGBB" (or #RRRRGGGGBBBB) and "c None" colors.
 
    This program is distributed under the terms of the GNU General Public License

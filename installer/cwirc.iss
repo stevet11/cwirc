@@ -1,4 +1,5 @@
 ; CWirc - Windows installer (Inno Setup 6)
+; (c) Steve Thielemann KX4XD - 2026
 ;
 ; Installs CWirc for the IRC clients it finds, for the current user :
 ;   HexChat (64-bit) : %APPDATA%\HexChat\addons\cwirc.dll
@@ -13,13 +14,13 @@
 ; the settings (%APPDATA%\CWirc) alone.
 ;
 ; Built by the CMake "installer" target, or by hand from install trees :
-;   ISCC /DAppVersion=2.0.0 /DSrcDir=. /DDistDir=dist [/DMirc32Dir=dist-x86\mirc]
+;   ISCC /DAppVersion=2.1.0 /DSrcDir=. /DDistDir=dist [/DMirc32Dir=dist-x86\mirc]
 ;        installer\cwirc.iss
 ; DistDir is a 64-bit install tree (addons\ and mirc\) ; Mirc32Dir is the mirc\
 ; folder of a 32-bit one, for 32-bit mIRC.
 
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.1.0"
 #endif
 #ifndef SrcDir
   #define SrcDir ".."
@@ -59,6 +60,7 @@ CloseApplications=no
 Source: "{#DistDir}\addons\cwirc.dll"; DestDir: "{code:HexChatAddons}"; Check: WantHexChat; Flags: ignoreversion
 Source: "{#DistDir}\addons\cwirc\cwirc_frontend.exe"; DestDir: "{code:HexChatAddons}\cwirc"; Check: WantHexChat; Flags: ignoreversion
 Source: "{#DistDir}\addons\cwirc\extensions\cw_practice.exe"; DestDir: "{code:HexChatAddons}\cwirc\extensions"; Check: WantHexChat; Flags: ignoreversion
+Source: "{#SrcDir}\MANUAL"; DestDir: "{code:HexChatAddons}\cwirc\doc"; DestName: "MANUAL.txt"; Check: WantHexChat; Flags: ignoreversion
 Source: "{#SrcDir}\README.windows"; DestDir: "{code:HexChatAddons}\cwirc\doc"; DestName: "README-windows.txt"; Check: WantHexChat; Flags: ignoreversion
 Source: "{#SrcDir}\README.usbkey"; DestDir: "{code:HexChatAddons}\cwirc\doc"; DestName: "README-usbkey.txt"; Check: WantHexChat; Flags: ignoreversion
 Source: "{#SrcDir}\COPYING"; DestDir: "{code:HexChatAddons}\cwirc\doc"; DestName: "COPYING.txt"; Check: WantHexChat; Flags: ignoreversion
@@ -69,6 +71,7 @@ Source: "{#DistDir}\mirc\*"; DestDir: "{code:MircCwirc}"; Check: WantMirc64; Fla
 ; mIRC, 32-bit build
 Source: "{#Mirc32Dir}\*"; DestDir: "{code:MircCwirc}"; Check: WantMirc32; Flags: ignoreversion recursesubdirs
 #endif
+Source: "{#SrcDir}\MANUAL"; DestDir: "{code:MircCwirc}\doc"; DestName: "MANUAL.txt"; Check: WantMirc; Flags: ignoreversion
 Source: "{#SrcDir}\README.windows"; DestDir: "{code:MircCwirc}\doc"; DestName: "README-windows.txt"; Check: WantMirc; Flags: ignoreversion
 Source: "{#SrcDir}\README.usbkey"; DestDir: "{code:MircCwirc}\doc"; DestName: "README-usbkey.txt"; Check: WantMirc; Flags: ignoreversion
 Source: "{#SrcDir}\COPYING"; DestDir: "{code:MircCwirc}\doc"; DestName: "COPYING.txt"; Check: WantMirc; Flags: ignoreversion
@@ -78,6 +81,7 @@ Source: "{#DistDir}\mirc\*"; DestDir: "{code:AdiCwirc}"; Check: WantAdi64; Flags
 #ifdef Mirc32Dir
 Source: "{#Mirc32Dir}\*"; DestDir: "{code:AdiCwirc}"; Check: WantAdi32; Flags: ignoreversion recursesubdirs
 #endif
+Source: "{#SrcDir}\MANUAL"; DestDir: "{code:AdiCwirc}\doc"; DestName: "MANUAL.txt"; Check: WantAdi; Flags: ignoreversion
 Source: "{#SrcDir}\README.windows"; DestDir: "{code:AdiCwirc}\doc"; DestName: "README-windows.txt"; Check: WantAdi; Flags: ignoreversion
 Source: "{#SrcDir}\README.usbkey"; DestDir: "{code:AdiCwirc}\doc"; DestName: "README-usbkey.txt"; Check: WantAdi; Flags: ignoreversion
 Source: "{#SrcDir}\COPYING"; DestDir: "{code:AdiCwirc}\doc"; DestName: "COPYING.txt"; Check: WantAdi; Flags: ignoreversion

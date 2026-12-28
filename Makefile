@@ -19,7 +19,7 @@ EXTRA_LDFLAGS?=
 
 ################################################################################
 
-VERSION=2.2.0
+VERSION=2.2.1
 
 # Windows is built with CMake and MSVC instead : see README.windows
 

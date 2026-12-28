@@ -1,3 +1,8 @@
+2.2.1 (27/12/2026), by Steve Thielemann KX4XD:
+		- Linux : the I/O process no longer crashes (SIGSEGV) when
+		  CWirc stops, e.g. when quitting HexChat. Ubuntu's crash
+		  reporter showed it for the packaged cwirc_frontend.
+
 2.2.0 (27/12/2026), by Steve Thielemann KX4XD:
 		- Linux : the control panel uses GTK 3 instead of GTK 2 (the
 		  frontend runs apart from HexChat, so HexChat's own GTK

@@ -14,13 +14,13 @@
 ; the settings (%APPDATA%\CWirc) alone.
 ;
 ; Built by the CMake "installer" target, or by hand from install trees :
-;   ISCC /DAppVersion=2.2.0 /DSrcDir=. /DDistDir=dist [/DMirc32Dir=dist-x86\mirc]
+;   ISCC /DAppVersion=2.2.1 /DSrcDir=. /DDistDir=dist [/DMirc32Dir=dist-x86\mirc]
 ;        installer\cwirc.iss
 ; DistDir is a 64-bit install tree (addons\ and mirc\) ; Mirc32Dir is the mirc\
 ; folder of a 32-bit one, for 32-bit mIRC.
 
 #ifndef AppVersion
-  #define AppVersion "2.2.0"
+  #define AppVersion "2.2.1"
 #endif
 #ifndef SrcDir
   #define SrcDir ".."

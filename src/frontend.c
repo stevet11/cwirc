@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <signal.h>
 
 #include "types.h"
 #include "cwirc.h"
@@ -182,6 +183,11 @@ int main(int argc,char *argv[])
 
   /* Run the user interface */
   cwirc_ui(ext_shmid);
+
+  /* We're stopping anyway : from now on, termination signals must not reach
+     clean_exit_hdlr(), which would write to the shared memory after we
+     detach it */
+  cwirc_catch_exit_signals(SIG_IGN);
 
   /* If an extension program is running, stop it */
   cwirc_stop_extension();

@@ -116,10 +116,8 @@ static int io_task_main(void *arg)
   ret=io_process(ids[0],ids[1]);
   cwirc_io_task_exit();
 
-  /* Whatever the reason, the frontend can't go on without us */
-  if(sharedmem!=NULL && sharedmem!=(struct cwirc_shm_block *)-1)
-    sharedmem->stop_frontend=1;
-
+  /* io_process() told the frontend to stop before detaching the shared
+     memory : don't touch it here, sharedmem may point to a detached block */
   return(ret);
 }
 
@@ -184,6 +182,7 @@ static int io_process(int shmid,int ext_shmid)
   {
     printf("CWirc (I/O) : error : can't attach to the extension API's "
     		"shared memory.\n");
+    sharedmem->stop_frontend=1;	/* The frontend can't go on without us */
     cwirc_shm_detach(sharedmem);
     return(-1);
   }
@@ -719,6 +718,10 @@ static int io_process(int shmid,int ext_shmid)
 
     cleanup();
   }
+
+  /* Whatever the reason, the frontend can't go on without us. Tell it while
+     the shared memory is still attached. */
+  sharedmem->stop_frontend=1;
 
   cwirc_shm_detach(ext_sharedmem);
   cwirc_shm_detach(sharedmem);

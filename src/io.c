@@ -65,6 +65,7 @@ static char *open_snd_dev(char *snddev);
 static char *open_serial_dev(char *serialdev);
 static char *open_rtc_dev(double rate);
 static void close_snd_dev(void);
+static char *sound_off(void);
 static void close_serial_dev(void);
 static void close_rtc_dev(void);
 static T_BOOL read_straight_key_serial(void);
@@ -99,10 +100,19 @@ int cwirc_io_process_done(void)
 
 
 
-/* Wait for the I/O process to stop */
+/* Wait for the I/O process to stop. If it doesn't within a few seconds
+   (stuck in a sound or device driver), kill it : the frontend, and HexChat
+   waiting on it, must be able to exit. */
+#define IO_STOP_TIMEOUT_MS	3000
+
 void cwirc_wait_io_process(void)
 {
-  cwirc_task_wait(&io_task);
+  if(cwirc_task_wait_ms(&io_task,IO_STOP_TIMEOUT_MS))
+  {
+    printf("CWirc : the I/O process doesn't stop : killing it.\n");
+    fflush(stdout);
+    cwirc_task_kill(&io_task);
+  }
 }
 
 
@@ -214,18 +224,17 @@ static int io_process(int shmid,int ext_shmid)
     /* Do we output to a sound device ? */
     if(sharedmem->do_snddev_output)
     {
-      /* Open the sound device */
+      /* Open the sound device. If we can't, go on without sound (keying,
+         sending and receiving still work) : the user can retry it with
+         Change/Save */
       if((errormsg=open_snd_dev(sharedmem->snddev))!=NULL)
-      {
-        send_errmsg("Error : %s\n",errormsg);
-        cleanup();
-        process_in_error=1;
-        continue;
-      }
+        send_errmsg("Error : %s\n\nCWirc goes on without sound : "
+		"Change/Save in the I/O configuration tries again.\n",errormsg);
 
-      /* If writing to it doesn't pace us, the timer does : one tick per
-         sound fragment */
-      if(!cwirc_snd_paces() && (errormsg=open_rtc_dev((double)DSP_SAMPLE_FREQ/
+      /* If writing to it doesn't pace us, or there's none, the timer does :
+         one tick per sound fragment */
+      if((!snd_open || !cwirc_snd_paces()) &&
+	(errormsg=open_rtc_dev((double)DSP_SAMPLE_FREQ/
 	(double)SAMPLES_PER_TICK))!=NULL)
       {
         send_errmsg("Error : %s\n",errormsg);
@@ -669,14 +678,28 @@ static int io_process(int shmid,int ext_shmid)
           /* Write the sound fragment through the sound device. Either it
              blocks until there's room in the buffer, which paces this loop,
              or we wait for the next timer tick. */
-          i=cwirc_snd_write(frag,samples_per_tick);
+          i=snd_open?cwirc_snd_write(frag,samples_per_tick):0;
+
+          /* If the sound device fails or stalls (e.g. the sound server lost
+             the card), go on without sound, paced by the timer */
+          if(i<0)
+          {
+            send_errmsg("Error : %s\n\nCWirc goes on without sound : "
+		"Change/Save in the I/O configuration tries again.\n",
+		i==-2?"the sound device isn't playing anything (stalled)":
+		"cannot write to the sound device");
+            if((errormsg=sound_off())==NULL)
+              i=0;
+            else
+              send_errmsg("Error : %s\n",errormsg);
+          }
+
           if(i>=0 && timer_open && wait_next_tick()==-1)
             i=-1;
 
-          /* Did we encounter a write error ? */
+          /* Did we encounter an error ? */
           if(i<0)
           {
-            send_errmsg("Error writing to the sound device.\n");
             process_in_error=1;
             cleanup();
 
@@ -974,6 +997,18 @@ static int wait_next_tick(void)
 
 
 
+/* Close the sound device and have the timer pace us instead. Return NULL,
+   or an error message if the timer can't start. */
+static char *sound_off(void)
+{
+  close_snd_dev();
+  if(!timer_open)
+    return(open_rtc_dev((double)DSP_SAMPLE_FREQ/(double)SAMPLES_PER_TICK));
+  return(NULL);
+}
+
+
+
 /* Close the sound device */
 static void close_snd_dev(void)
 {
@@ -1022,7 +1057,8 @@ static void send_errmsg(char const *fmt,...)
   /* Acquire the semaphore */
   if(!cwirc_sem_P(sharedmem->semid,SEM_IO_PROCESS_MSG))
   {
-    vsprintf(sharedmem->io_process_msg,fmt,ap);
+    vsnprintf(sharedmem->io_process_msg,sizeof(sharedmem->io_process_msg),
+	fmt,ap);
 
     /* Release the semaphore */
     cwirc_sem_V(sharedmem->semid,SEM_IO_PROCESS_MSG);

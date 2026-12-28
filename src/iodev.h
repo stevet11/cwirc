@@ -23,7 +23,9 @@
    timer (waveOut). */
 int cwirc_snd_paces(void);
 char *cwirc_snd_open(const char *device,int rate,int channels,int latency_us);
-int cwirc_snd_write(const T_S16 *frames,int nframes);	/* <0 on error */
+/* Return the frames written, -1 on error, -2 if the device stalled (took
+   nothing for a while) */
+int cwirc_snd_write(const T_S16 *frames,int nframes);
 void cwirc_snd_close(void);
 
 /* Serial port : the key is read on DSR/CTS, the sounder is driven by RTS,

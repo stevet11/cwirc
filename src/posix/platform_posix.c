@@ -77,6 +77,33 @@ int cwirc_task_done(cwirc_task_t *task)
 
 
 
+int cwirc_task_wait_ms(cwirc_task_t *task,int ms)
+{
+  for(;;)
+  {
+    if(cwirc_task_done(task))
+      return(0);
+    if(ms<=0)
+      return(-1);
+    usleep(10000);
+    ms-=10;
+  }
+}
+
+
+
+void cwirc_task_kill(cwirc_task_t *task)
+{
+  if(*task>0)
+  {
+    kill((pid_t)*task,SIGKILL);
+    waitpid((pid_t)*task,NULL,0);
+  }
+  *task=0;
+}
+
+
+
 /* ---- Child programs ---- */
 cwirc_proc_t cwirc_proc_spawn(const char *path,const char *const argv[],
 	int search_path,FILE **out)

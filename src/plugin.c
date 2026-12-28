@@ -254,8 +254,14 @@ void disable_plugin(void)
 {
   int i;
   
-  /* Reap the frontend watchdog */
-  cwirc_task_wait(&watchdog_task);
+  /* Reap the frontend watchdog. The frontend gives its I/O process 3s to
+     stop : if the watchdog is still there well after that, give up on it
+     rather than freeze HexChat. */
+  if(cwirc_task_wait_ms(&watchdog_task,6000))
+  {
+    hexchat_printf(ph,"CWirc : the frontend doesn't stop : giving up on it.\n");
+    cwirc_task_kill(&watchdog_task);
+  }
 
   /* Unhook the callbacks we don't need when the plugin is disabled */
   for(i=5;i<12;i++)

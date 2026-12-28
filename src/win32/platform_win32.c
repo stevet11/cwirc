@@ -128,6 +128,29 @@ void cwirc_task_wait(cwirc_task_t *task)
 
 
 
+int cwirc_task_wait_ms(cwirc_task_t *task,int ms)
+{
+  if(!*task)
+    return(0);
+  if(WaitForSingleObject((HANDLE)*task,ms<0?0:(DWORD)ms)==WAIT_OBJECT_0)
+  {
+    CloseHandle((HANDLE)*task);
+    *task=0;
+    return(0);
+  }
+  return(-1);
+}
+
+
+
+void cwirc_task_kill(cwirc_task_t *task)
+{
+  /* TerminateThread() could leave locks held, inside HexChat or mIRC : wait */
+  cwirc_task_wait(task);
+}
+
+
+
 int cwirc_task_done(cwirc_task_t *task)
 {
   if(!*task)

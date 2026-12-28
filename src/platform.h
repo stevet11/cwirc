@@ -58,6 +58,12 @@ int cwirc_task_start(cwirc_task_t *task,int (*fn)(void *),void *arg);
 void cwirc_task_wait(cwirc_task_t *task);
 /* Return 1 (and reap it) if the task has ended, 0 if it's still running */
 int cwirc_task_done(cwirc_task_t *task);
+/* Wait at most ms milliseconds for the task to end. Return 0 (and reap it) if
+   it has, -1 if it's still running */
+int cwirc_task_wait_ms(cwirc_task_t *task,int ms);
+/* Stop a task that won't end by itself, and reap it. On Windows a task is a
+   thread, which can't be stopped safely : this waits for it instead. */
+void cwirc_task_kill(cwirc_task_t *task);
 
 
 

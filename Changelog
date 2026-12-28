@@ -1,3 +1,14 @@
+2.2.2 (27/12/2026), by Steve Thielemann KX4XD:
+		- Linux : CWirc no longer hangs (nor freezes HexChat on exit)
+		  when the sound device stops playing, e.g. after another
+		  program had the card. It says so and goes on without sound :
+		  keying, sending and receiving still work, and Change/Save in
+		  the I/O configuration tries the sound device again. The same
+		  goes when the sound device can't be opened.
+
+		- Stopping CWirc can't hang anymore : a stuck I/O process is
+		  killed after 3s, and HexChat waits for CWirc at most 6s.
+
 2.2.1 (27/12/2026), by Steve Thielemann KX4XD:
 		- Linux : the I/O process no longer crashes (SIGSEGV) when
 		  CWirc stops, e.g. when quitting HexChat. Ubuntu's crash

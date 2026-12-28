@@ -1,3 +1,11 @@
+cwirc (2.2.2-1) unstable; urgency=medium
+
+  * CWirc 2.2.2 : no more hang (nor HexChat freeze on exit) when the sound
+    device stops playing or can't be opened : CWirc goes on without sound.
+    Stopping CWirc is time-limited.
+
+ -- Steve Thielemann KX4XD <stevet11@users.noreply.github.com>  Sun, 27 Dec 2026 20:45:00 -0500
+
 cwirc (2.2.1-1) unstable; urgency=medium
 
   * CWirc 2.2.1 : fix the I/O process crashing (SIGSEGV) every time CWirc

@@ -9,7 +9,7 @@ plays what other CWirc users send, with a sidetone and an automatic decoder.
 It has virtual "CW channels", several senders on one channel, and optional
 QRN and propagation simulation.
 
-CWirc runs inside your IRC client as a plugin. Version 2.2.1 supports:
+CWirc runs inside your IRC client as a plugin. Version 2.2.2 supports:
 
 | IRC client | Linux | Windows 10/11 |
 |---|---|---|
@@ -34,7 +34,7 @@ has packages for Debian 12 and 13 and Ubuntu 22.04 and 24.04, on amd64 and
 arm64 (Raspberry Pi OS 64-bit included). Pick the one for your release and
 install it with apt, which also installs HexChat:
 
-    sudo apt install ./cwirc_2.2.1-1*deb12_amd64.deb
+    sudo apt install ./cwirc_2.2.2-1*deb12_amd64.deb
 
 **Other Linux, or from source (HexChat):** build it for your user. No root is
 needed:

@@ -15,7 +15,7 @@ The GitHub releases have .deb packages for Debian 12 (bookworm), Debian 13
 needs its own package, because their library package names differ. Install
 it with apt, which pulls in HexChat, GTK 3 and ALSA :
 
-    sudo apt install ./cwirc_2.2.1-1*deb13_amd64.deb
+    sudo apt install ./cwirc_2.2.2-1*deb13_amd64.deb
 
 The package puts the plugin in HexChat's system plugin folder
 (/usr/lib/<arch>/hexchat/plugins, loaded at startup), the control panel in
